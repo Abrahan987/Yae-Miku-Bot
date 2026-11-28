@@ -74,6 +74,12 @@ const categoryConfig = [
         aliases: ['gacha', 'anime']
     },
     {
+        key: 'nsfw',
+        title: 'NSFW',
+        emoji: '🔞',
+        aliases: ['nsfw']
+    },
+    {
         key: 'diversion',
         title: 'DIVERSIÓN',
         emoji: '🎮',

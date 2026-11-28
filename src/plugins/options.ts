@@ -1,5 +1,5 @@
 
-import { getGroup } from '#db';
+import { getGroup, setSetting } from '#db';
 import { setWelcomeEnabled } from '../lib/welcome.ts';
 
 export const command = ['welcome', 'bienvenida', 'goodbye', 'despedida', 'alerts', 'alertas', 'nsfw', 'antistatus', 'antiestados', 'rpg', 'economy', 'economia', 'gacha'];
@@ -56,6 +56,10 @@ export default async function (sock: any, msg: any, extra: any) {
 
     if (normalizedKey === 'welcome' || normalizedKey === 'goodbye') {
         setWelcomeEnabled(msg.from, normalizedKey, enabled);
+    }
+
+    if (normalizedKey === 'nsfw') {
+        setSetting(`nsfw:${msg.from}`, enabled ? '1' : '0');
     }
 
     msg.reply(`✎ Has *${enabled ? 'activado' : 'desactivado'}* ${nombreBonito}.`);
