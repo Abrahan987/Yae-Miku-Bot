@@ -1,5 +1,5 @@
 import { db } from './database.ts';
-import { UserJid } from '#simple';
+import { resolveTarget as resolveParticipantTarget } from './participants.ts';
 
 db.exec(`
     CREATE TABLE IF NOT EXISTS marriages (
@@ -57,23 +57,17 @@ export function divorce(user: string): string | null {
 }
 
 /** Resuelve un JID (posible LID) al numero real usando la metadata del grupo. */
-export async function resolveNumber(sock: any, msg: any, raw: string): Promise<string> {
-    let resolved = raw;
-    try { resolved = UserJid(sock, msg.from, raw) || raw; } catch {}
-
-    if (resolved.endsWith('@s.whatsapp.net')) return toNum(resolved);
-
-    if (msg.isGroup) {
-        try {
-            const metadata = await sock.groupMetadata(msg.from);
-            const wanted = toNum(raw);
-            const p = (metadata?.participants || []).find((x: any) =>
-                [x.id, x.lid, x.phoneNumber].map(toNum).includes(wanted)
-            );
-            const phone = p?.phoneNumber || (String(p?.id || '').endsWith('@s.whatsapp.net') ? p.id : '');
-            if (phone) return toNum(phone);
-        } catch {}
-    }
-
-    return toNum(resolved);
+export async function resolveNumber(
+    sock: any,
+    msg: any,
+    raw: string,
+    participants?: any[]
+): Promise<string> {
+    const resolved = await resolveParticipantTarget(
+        sock,
+        { ...msg, mentionedJidRaw: [raw] },
+        msg.from,
+        participants
+    );
+    return toNum(resolved.key || resolved.resolved);
 }

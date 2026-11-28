@@ -12,6 +12,7 @@ import { isOwner as isOwnerPerm } from './src/lib/perms.ts';
 import { runWithBot, installBotIdentity, setMainSocket } from './src/lib/botcontext.ts';
 import { isPrivateModeEnabled } from './src/lib/private_mode.ts';
 import { isBotMuted } from './src/lib/bot_mute.ts';
+import { findParticipant, userKey } from './src/lib/participants.ts';
 
 installBotIdentity();
 
@@ -556,6 +557,22 @@ export function handler(sock: WASocket) {
                             .flatMap(n => [n, stripMexOne(n)]);
                         isBotAdmin = botNums.some(n => adminSet.has(n));
                     } catch {}
+                }
+
+                if (msg.isGroup && participants.length) {
+                    msg.mentionedJid = (msg.mentionedJid || []).map((jid: string, index: number) => {
+                        const raw = msg.mentionedJidRaw?.[index] || jid;
+                        const resolved = UserJid(sock, msg.from, raw) || jid;
+                        const participant = findParticipant(participants, raw, jid, resolved);
+                        return userKey(participant, resolved) || jid;
+                    });
+
+                    if (msg.quoted) {
+                        const raw = msg.quoted.senderRaw || msg.quoted.key?.participantRaw || msg.quoted.sender;
+                        const resolved = UserJid(sock, msg.from, raw) || msg.quoted.sender;
+                        const participant = findParticipant(participants, raw, msg.quoted.sender, resolved);
+                        if (participant) msg.quoted.sender = userKey(participant, resolved);
+                    }
                 }
 
                 const reqAdmin = Boolean(plugin.admin);

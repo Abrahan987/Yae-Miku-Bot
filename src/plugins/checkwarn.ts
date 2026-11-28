@@ -15,22 +15,16 @@ export default async function (sock: any, msg: any, extra: any) {
     const chatId = msg.from || msg.chat || extra?.chat;
 
     try {
-        const mentions = msg.mentionedJid || [];
-        let targetJid = mentions[0];
+        const { raw, target: targetParticipant, key: warnKey } =
+            await resolveTarget(sock, msg, chatId, extra?.participants);
 
-        if (!targetJid && msg.quoted) {
-            targetJid = msg.quoted.sender;
-        }
-
-        if (!targetJid) {
+        if (!raw) {
             return msg.reply(
                 `🍓 𝚄𝚂𝙾\n\n` +
                 `> ${global.prefix[0]}checkwarn @usuario\n` +
                 `> Responde a su mensaje`
             );
         }
-
-        const { target: targetParticipant, key: warnKey } = await resolveTarget(sock, msg, chatId);
 
         if (!targetParticipant) {
             return msg.reply('⚠︎ 𝙴𝙻 𝚄𝚂𝚄𝙰𝚁𝙸𝙾 𝙽𝙾 𝙴𝚂𝚃𝙰́ 𝙴𝙽 𝙴𝙻 𝙶𝚁𝚄𝙿𝙾.');

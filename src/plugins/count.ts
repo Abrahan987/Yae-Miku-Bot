@@ -1,4 +1,5 @@
 import { db } from '../lib/database.ts';
+import { resolveTarget } from '../lib/participants.ts';
 
 export const command = ['count', 'mensajes', 'msgcount'];
 export const category = 'admin';
@@ -12,7 +13,11 @@ export default async function (sock: any, msg: any, extra: any) {
     }
 
     const chatId = msg.from || msg.chat;
-    const who = (msg.mentionedJid || [])[0] || msg.quoted?.sender || msg.sender;
+    const resolved = await resolveTarget(sock, msg, chatId, extra?.participants);
+    const who = resolved.key || msg.sender;
+    if ((msg.mentionedJid?.length || msg.quoted) && !resolved.target) {
+        return msg.reply('⚠️ Ese usuario no pertenece al grupo.');
+    }
 
     try {
         const row = db

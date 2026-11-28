@@ -1,4 +1,5 @@
 import { getUserBalance, db, getCooldown } from '../lib/database.ts';
+import { resolveTarget } from '../lib/participants.ts';
 
 export const command = ['balance', 'bal', 'saldo', 'dinero', 'economyboard', 'eboard', 'baltop', 'einfo', 'cooldowns', 'economyinfo', 'infoeconomy'];
 export const category = 'economia';
@@ -57,7 +58,8 @@ export default async function (sock: any, msg: any, extra: any) {
             }
             return msg.reply(text);
         }
-        const target = msg.mentionedJid?.[0] || msg.quoted?.sender || sender;
+        const resolved = await resolveTarget(sock, msg, msg.from, extra?.participants);
+        const target = resolved.key || resolved.resolved || sender;
         const user = getUserBalance(target);
         const displayName = user.name || target.split('@')[0];
 

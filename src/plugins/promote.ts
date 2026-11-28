@@ -55,7 +55,8 @@ export default async function (sock: any, msg: any, extra: any, _db: any, rawMsg
         }
 
         if (!extra?.isAdmin) return msg.reply(warn.admin());
-        const { raw, target } = await resolveTarget(sock, msg, chatId);
+        const { raw, target } =
+            await resolveTarget(sock, msg, chatId, extra?.participants);
 
         if (!raw) {
             return msg.reply(

@@ -1,3 +1,5 @@
+import { resolveTarget } from '../lib/participants.ts';
+
 export const command = ['kick', 'remove', 'out'];
 export const category = 'admin';
 export const description = 'Expulsa a un miembro del grupo.';
@@ -48,21 +50,15 @@ export default async function (sock: any, msg: any, extra: any) {
             );
         }
 
-        let targetJid = (msg.mentionedJid || [])[0];
-
-        if (!targetJid && msg.quoted) {
-            targetJid = msg.quoted.sender;
-        }
-
-        if (!targetJid) {
+        const { raw, target: targetP } =
+            await resolveTarget(sock, msg, chatId, participants);
+        if (!raw) {
             return msg.reply(
                 `🍓 Uso\n\n` +
                 `> ${(global as any).prefix?.[0] || '.'}kick @usuario\n` +
                 `> O responde a su mensaje`
             );
         }
-
-        const targetP = findParticipant(participants, targetJid);
 
         if (!targetP) {
             return msg.reply('⚠️ Este usuario no está en el grupo.');
@@ -72,7 +68,7 @@ export default async function (sock: any, msg: any, extra: any) {
             return msg.reply('⚠️ No puedo eliminar a un administrador.');
         }
 
-        const removeJid = targetP.id || targetJid;
+        const removeJid = targetP.id || raw;
         const nombre = targetP.pushName || `@${num(removeJid)}`;
 
         await sock.groupParticipantsUpdate(chatId, [removeJid], 'remove');

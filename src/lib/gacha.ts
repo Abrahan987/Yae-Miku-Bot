@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, getUser, updateUser, getCooldown, setCooldown, getGroup } from './database.ts';
-import { UserJid, decodeJid } from './simple.ts';
+import { resolveTarget as resolveGroupTarget } from './participants.ts';
 import { isBotMuted } from './bot_mute.ts';
 
 db.exec(`
@@ -393,10 +393,9 @@ export function stripMentions(text: string): string {
     return text.replace(/@\d{5,}/g, '').replace(/\s+/g, ' ').trim();
 }
 
-export function resolveTarget(sock: any, msg: any): string | null {
-    const raw = msg.mentionedJid?.[0];
-    if (raw) return UserJid(sock, msg.from, decodeJid(raw));
-    return msg.quoted?.sender || null;
+export async function resolveTarget(sock: any, msg: any, participants?: any[]): Promise<string | null> {
+    const result = await resolveGroupTarget(sock, msg, msg.from, participants);
+    return result.key || result.resolved || null;
 }
 
 export function findInHarem(chatId: string, userJid: string, query: string, exact = false): Char | undefined {
@@ -559,6 +558,7 @@ export interface GachaContext {
     sock: any;
     msg: any;
     extra: any;
+    participants: any[];
     raw: any;
     args: string[];
     chatId: string;
@@ -588,6 +588,7 @@ export function withGacha(handler: (ctx: GachaContext) => Promise<any>) {
             sock,
             msg,
             extra,
+            participants: extra?.participants || [],
             raw,
             args: extra.args || [],
             chatId: msg.from,

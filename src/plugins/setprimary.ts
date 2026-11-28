@@ -1,5 +1,6 @@
 import { getActiveBots } from '../lib/subbot.ts';
 import { getPrimary, setPrimary, clearPrimary } from '../lib/primary.ts';
+import { resolveTarget } from '../lib/participants.ts';
 
 export const command = ['setprimary'];
 export const category = 'admin';
@@ -37,7 +38,8 @@ export default async function (sock: any, msg: any, extra: any) {
         return msg.reply('✅ Bot primario eliminado. Ahora responderán todos los bots.');
     }
 
-    const targetJid = (msg.mentionedJid || [])[0] || msg.quoted?.sender;
+    const resolved = await resolveTarget(sock, msg, chatId, extra?.participants || []);
+    const targetJid = resolved.key || resolved.resolved;
 
     if (!targetJid) {
         const actual = getPrimary(chatId);
@@ -51,11 +53,7 @@ export default async function (sock: any, msg: any, extra: any) {
 
     try {
         const participants: any[] = extra?.participants || [];
-        const wanted = num(targetJid);
-
-        const participant = participants.find((pt: any) =>
-            [pt?.id, pt?.lid, pt?.phoneNumber].map(num).includes(wanted)
-        );
+        const participant = resolved.target;
 
         const candidates = new Set<string>(
             [targetJid, participant?.id, participant?.lid, participant?.phoneNumber]

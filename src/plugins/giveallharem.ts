@@ -4,8 +4,8 @@ export const command = ['giveallharem'];
 export const category = 'gacha';
 export const description = 'Regalar todos tus personajes a otro usuario.';
 
-export default withGacha(async ({ sock, msg, chatId, userJid, reply, send }) => {
-    const target = resolveTarget(sock, msg);
+export default withGacha(async ({ sock, msg, chatId, userJid, participants, reply, send }) => {
+    const target = await resolveTarget(sock, msg, participants);
     if (!target) return reply('REGALO', 'Debes mencionar a quien quieras regalarle tus personajes.');
     if (target === userJid) return reply('REGALO', 'No puedes regalarte personajes a ti mismo.');
 

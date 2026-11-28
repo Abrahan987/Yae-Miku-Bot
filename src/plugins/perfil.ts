@@ -1,5 +1,6 @@
 import { db, getUser, updateUser, getWarnings } from '../lib/database.ts';
 import { getPartner, getMarriageDate, toJid } from '../lib/marry.ts';
+import { resolveTarget } from '../lib/participants.ts';
 
 export const command = ['perfil', 'profile',];
 export const category = 'economia';
@@ -11,7 +12,8 @@ export default async function (sock: any, msg: any, extra: any) {
     const chatId = msg.from || msg.chat || extra?.chat;
 
     try {
-        const target = msg.mentionedJid?.[0] || msg.quoted?.sender || msg.sender;
+        const resolved = await resolveTarget(sock, msg, chatId, extra?.participants);
+        const target = resolved.key || msg.sender;
         const number = target.split('@')[0];
         const user = getUser(target);
 

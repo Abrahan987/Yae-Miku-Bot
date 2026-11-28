@@ -1,5 +1,6 @@
 import { db, getUserBalance } from '../lib/database.ts';
 import { isOwner, deco, warn } from '../lib/perms.ts';
+import { resolveTarget } from '../lib/participants.ts';
 
 export const command = ['resetyenesall', 'resetyenes'];
 export const category = 'economia';
@@ -36,7 +37,8 @@ export default async function (sock: any, msg: any, extra: any, _db: any, rawMsg
         ));
     }
 
-    const target = msg.mentionedJid?.[0] || msg.quoted?.sender;
+    const resolved = await resolveTarget(sock, msg, msg.from, extra?.participants);
+    const target = resolved.key || resolved.resolved;
     if (!target) {
         const prefix = Array.isArray((global as any).prefix)
             ? (global as any).prefix[0] || '.'

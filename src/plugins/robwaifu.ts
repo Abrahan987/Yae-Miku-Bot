@@ -9,11 +9,11 @@ const VICTIM_COOLDOWN = 24 * 60 * 60 * 1000;
 const INACTIVE_TIME = 60 * 60 * 1000;
 const SUCCESS_CHANCE = 0.4;
 
-export default withGacha(async ({ sock, msg, chatId, userJid, extra, reply, send }) => {
+export default withGacha(async ({ sock, msg, chatId, userJid, extra, participants, reply, send }) => {
     const left = cdLeft(userJid, cd.rob(chatId));
     if (left > 0) return reply('ROBO', `Debes esperar *${fmtTime(left)}* para usar *${extra.command}* de nuevo.`);
 
-    const target = resolveTarget(sock, msg);
+    const target = await resolveTarget(sock, msg, participants);
     if (!target) return reply('ROBO', 'Por favor, cita o menciona al usuario a quien quieras robarle una waifu.');
     if (target === userJid) return reply('ROBO', `No puedes robarte a ti mismo, *${displayName(userJid)}*.`);
 

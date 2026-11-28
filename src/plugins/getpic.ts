@@ -1,9 +1,12 @@
+import { resolveTarget } from '../lib/participants.ts';
+
 export const command = ['pfp', 'getpic'];
 export const category = 'utils';
 export const description = 'Ver la foto de perfil de un usuario.';
 
-export default async function (sock: any, msg: any) {
-    const who = msg.mentionedJid?.[0] || msg.quoted?.sender || null;
+export default async function (sock: any, msg: any, extra: any) {
+    const resolved = await resolveTarget(sock, msg, msg.from, extra?.participants);
+    const who = resolved.key || resolved.resolved || null;
 
     if (!who) {
         return msg.reply('🪷 *FOTO DE PERFIL*\n\n🍓 Menciona o responde al usuario del que quieras ver su foto.');

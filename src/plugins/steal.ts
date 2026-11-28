@@ -1,4 +1,5 @@
 import { getUser, updateUser, getCooldown, setCooldown } from '../lib/database.ts';
+import { resolveTarget } from '../lib/participants.ts';
 
 export const command = ['steal', 'robar', 'rob'];
 export const category = 'economia';
@@ -40,7 +41,8 @@ export default async function (sock: any, msg: any, extra: any) {
             );
         }
 
-        const target = msg.mentionedJid?.[0] || msg.quoted?.sender;
+        const resolved = await resolveTarget(sock, msg, msg.from, extra?.participants);
+        const target = resolved.key || resolved.resolved;
 
         if (!target) {
             return msg.reply(

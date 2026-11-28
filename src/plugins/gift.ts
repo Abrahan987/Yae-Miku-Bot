@@ -1,6 +1,7 @@
 import { sendInteractiveList } from '../lib/interactive.ts';
 import { getUser, getUserBalance, adjustUserBalance, updateUser, getCooldown, setCooldown, getPremiumUntil, isPremiumUser, addPremium } from '../lib/database.ts';
 import { isOwner, deco, warn } from '../lib/perms.ts';
+import { resolveTarget } from '../lib/participants.ts';
 
 export const command = ['gift', 'regalo', 'regalar', 'givecoins', 'pay', 'coinsgive', 'chetar', 'daryenes', 'premiun', 'premium', 'comprarprem'];
 export const category = 'economia';
@@ -135,7 +136,8 @@ export default async function (sock: any, msg: any, extra: any, _db: any, rawMsg
             if (!isOwner(sock, msg, rawMsg)) {
                 return sock.sendMessage(msg.from, { text: warn.owner() }, { quoted: msg });
             }
-            const recipient = msg.mentionedJid?.[0] || msg.quoted?.sender;
+            const resolved = await resolveTarget(sock, msg, msg.from, extra?.participants);
+            const recipient = resolved.key || resolved.resolved;
             const amount = parseInt(args.find((value: string) => /^\d+$/.test(value)) || '', 10);
             if (!recipient) {
                 return msg.reply(deco('𝙳𝙰𝚁𝙴𝙽𝙴𝚂', `🪷 𝙴𝙹𝙴𝙼𝙿𝙻𝙾\n> ${(global as any).prefix[0]}daryenes @usuario 5000`));
@@ -154,7 +156,8 @@ export default async function (sock: any, msg: any, extra: any, _db: any, rawMsg
             );
         }
         if (['givecoins', 'pay', 'coinsgive'].includes(action)) {
-            const recipient = msg.mentionedJid?.[0] || msg.quoted?.sender;
+            const resolved = await resolveTarget(sock, msg, msg.from, extra?.participants);
+            const recipient = resolved.key || resolved.resolved;
             const amountArg = args.find((value: string) => /^\d+$/.test(value));
             const amount = amountArg ? parseInt(amountArg, 10) : 0;
             if (!recipient) return msg.reply('❌ Debes mencionar a quien quieras transferir yenes.');

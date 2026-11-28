@@ -1,5 +1,6 @@
 import { getUser } from '../lib/database.ts';
-import { getPartner, marry, divorce, toNum, toJid, resolveNumber } from '../lib/marry.ts';
+import { getPartner, marry, divorce, toNum, toJid } from '../lib/marry.ts';
+import { resolveTarget } from '../lib/participants.ts';
 
 export const command = ['marry', 'casarse', 'divorce', 'divorciarse'];
 export const category = 'economia';
@@ -41,9 +42,9 @@ export default async function (sock: any, msg: any, extra: any) {
     }
 
     // ---------- MATRIMONIO ----------
-    const raw: string = (msg.mentionedJid || [])[0] || msg.quoted?.sender || '';
+    const resolved = await resolveTarget(sock, msg, chatId, extra?.participants);
 
-    if (!raw) {
+    if (!resolved.raw) {
         return sock.sendMessage(
             chatId,
             { text: deco('𝙼𝙰𝚁𝚁𝚈', `🪷 Menciona o responde a la persona.\n> ${p}marry @usuario\n\nPara aceptar, la otra persona usa el mismo comando mencionándote.\nPara terminar: ${p}divorce`) },
@@ -52,7 +53,7 @@ export default async function (sock: any, msg: any, extra: any) {
     }
 
     try {
-        const target = await resolveNumber(sock, msg, raw);
+        const target = toNum(resolved.key || resolved.resolved);
         const botNum = toNum(sock.user?.id);
 
         if (!target) {

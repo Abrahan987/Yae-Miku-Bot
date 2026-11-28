@@ -15,7 +15,8 @@ export default async function (sock: any, msg: any, extra: any) {
     const chatId = msg.from || msg.chat || extra?.chat;
 
     try {
-        const { raw, target, key } = await resolveTarget(sock, msg, chatId);
+        const { raw, target, key } =
+            await resolveTarget(sock, msg, chatId, extra?.participants);
 
         if (!raw) {
             return msg.reply(

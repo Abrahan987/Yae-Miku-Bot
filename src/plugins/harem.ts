@@ -4,8 +4,8 @@ export const command = ['harem', 'waifus', 'claims'];
 export const category = 'gacha';
 export const description = 'Ver tus personajes reclamados.';
 
-export default withGacha(async ({ sock, msg, chatId, userJid, args, extra, reply, send }) => {
-    const target = resolveTarget(sock, msg) || userJid;
+export default withGacha(async ({ sock, msg, chatId, userJid, args, extra, participants, reply, send }) => {
+    const target = await resolveTarget(sock, msg, participants) || userJid;
     const name = displayName(target);
     const claims = getHarem(chatId, target);
 

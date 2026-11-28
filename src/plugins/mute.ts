@@ -24,7 +24,8 @@ export default async function (sock: any, msg: any, extra: any, _db: any, rawMsg
         const bot = findParticipant(participants, sock.user?.id, sock.user?.lid);
         if (!isAdminP(bot)) return msg.reply(deco('𝙿𝙴𝚁𝙼𝙸𝚂𝙾𝚂', 'Necesito ser *administrador del grupo* para borrar mensajes.'));
 
-        const { raw, target } = await resolveTarget(sock, msg, chatId);
+        const { raw, target } =
+            await resolveTarget(sock, msg, chatId, participants);
         if (!raw) {
             return msg.reply(`🍓 Responde al usuario o usa *.${extra.command} @usuario*.`);
         }

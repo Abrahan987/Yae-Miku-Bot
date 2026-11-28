@@ -433,10 +433,15 @@ function processQuotedMessage(
                     (j) => botSet.has(j)
                 ),
                 id: contextInfo.stanzaId,
-                participant: resolvedParticipant
+                participant: resolvedParticipant,
+                participantRaw: quotedParticipant
             },
             sender: resolvedParticipant,
+            senderRaw: quotedParticipant,
             body: quotedBody,
+            mentionedJidRaw: (
+                (contextInfo.mentionedJid || []) as string[]
+            ).map(decodeJid),
             mentionedJid: (
                 (contextInfo.mentionedJid || []) as string[]
             ).map(
@@ -544,6 +549,9 @@ export function serialize(
             isBot,
             quoted,
             mentionedJid,
+            mentionedJidRaw: (
+                (contextInfo?.mentionedJid || []) as string[]
+            ).map(decodeJid),
             pushName: m.pushName || 'Usuario',
             reply: (text: string) => {
                 if (!chat) {
