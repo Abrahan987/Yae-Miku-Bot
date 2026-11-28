@@ -1,6 +1,6 @@
 import { sendNsfwMedia } from '../lib/nsfw.ts';
 
-export const command = ['boobs'];
+export const command = ['boobs', 'tetas', 'teta'];
 export const category = 'nsfw';
 export const description = 'Envía contenido NSFW.';
 
