@@ -1,6 +1,6 @@
 import { sendNsfwMedia } from '../lib/nsfw.ts';
 
-export const command = ['nsfwtiktok'];
+export const command = ['nsfwtiktok', 'ttnsfw'];
 export const category = 'nsfw';
 export const description = 'Envía un video NSFW de TikTok.';
 
