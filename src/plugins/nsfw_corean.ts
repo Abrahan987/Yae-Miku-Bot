@@ -1,6 +1,6 @@
 import { sendNsfwMedia } from '../lib/nsfw.ts';
 
-export const command = ['corean' 'coreana'];
+export const command = ['corean', 'coreana'];
 export const category = 'nsfw';
 export const description = 'Envía contenido NSFW coreano.';
 
