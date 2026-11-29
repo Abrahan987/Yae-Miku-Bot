@@ -124,44 +124,6 @@ async function cleanupStalePlayDirectories(): Promise<void> {
 
 const stalePlayCleanup = cleanupStalePlayDirectories();
 
-async function cleanupStalePlayDirectories(): Promise<void> {
-    let entries: string[];
-    try {
-        entries = await fs.readdir(tmpdir());
-    } catch (error) {
-        console.warn('[PLAY TEMP CLEANUP]:', error);
-        return;
-    }
-
-    const now = Date.now();
-    await Promise.all(entries.filter(name => name.startsWith('yae-play-')).map(async name => {
-        const directory = join(tmpdir(), name);
-        try {
-            const stat = await fs.stat(directory);
-            if (!stat.isDirectory()) return;
-
-            const processMatch = name.match(/^yae-play-(\d+)-/);
-            if (processMatch) {
-                const pid = Number(processMatch[1]);
-                try {
-                    process.kill(pid, 0);
-                    return;
-                } catch (error: any) {
-                    if (error?.code === 'EPERM') return;
-                }
-            } else if (now - stat.mtimeMs < 6 * 60 * 60 * 1000) {
-                return;
-            }
-
-            await fs.rm(directory, { recursive: true, force: true });
-        } catch (error) {
-            console.warn('[PLAY TEMP CLEANUP]:', directory, error);
-        }
-    }));
-}
-
-const stalePlayCleanup = cleanupStalePlayDirectories();
-
 const audioCache = new LRUCache<string, AudioFile>({
     maxSize: MAX_CACHE_BYTES,
     sizeCalculation: file => file.bytes,
@@ -550,10 +512,3 @@ export default async function (sock: any, msg: any, extra: any, db: any) {
         else if (job) void job.then(releaseAudio, () => {});
     }
 }
-<<<<<<< HEAD
-
-
-
-
-=======
->>>>>>> 9dbcb61 (Reduce temporary storage usage)
