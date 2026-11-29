@@ -9,7 +9,7 @@ import { getWelcomeConfig, sendWelcome, type WelcomeKind } from './src/lib/welco
 import { handleGachaAccept, touchUser } from './src/lib/gacha.ts';
 import { LRUCache } from 'lru-cache';
 import { isOwner as isOwnerPerm } from './src/lib/perms.ts';
-import { runWithBot, installBotIdentity, setMainSocket } from './src/lib/botcontext.ts';
+import { runWithBot, installBotIdentity, installMediaSendLimit, setMainSocket } from './src/lib/botcontext.ts';
 import { isPrivateModeEnabled } from './src/lib/private_mode.ts';
 import { isBotMuted } from './src/lib/bot_mute.ts';
 import { findParticipant, userKey } from './src/lib/participants.ts';
@@ -374,6 +374,7 @@ async function learnSenderIdentity(sock: any, rawMsg: any): Promise<void> {
 }
 
 export function handler(sock: WASocket) {
+    installMediaSendLimit(sock);
     if (!(sock as any).subbotPhone) setMainSocket(sock);
     const on = (name: string, fn: (...args: any[]) => any) =>
         (sock.ev as any).on(name, (...args: any[]) => runWithBot(sock, () => fn(...args)));
@@ -608,6 +609,10 @@ export function handler(sock: WASocket) {
                 try {
                     await runFn(sock, msg, extra, dbHelpers, rawMsg);
                 } catch (error: any) {
+                    if (error?.code === 'YAE_MEDIA_QUEUE_FULL') {
+                        void sock.sendMessage(msg.from, { text: yae('𝙴𝙽 𝙿𝚁𝙾𝙲𝙴𝚂𝙾', error.message) }, { quoted: msg }).catch(() => {});
+                        continue;
+                    }
                     if (error?.output?.statusCode === 401 || error?.output?.statusCode === 500 || error?.data === 401) {
                         invalidateGroupCache(msg.from);
                         void sock.sendMessage(msg.from, { text: yae('𝙿𝙴𝚁𝙼𝙸𝚂𝙾𝚂', 'No se pudo realizar la acción porque el bot carece de permisos de administrador.') }, { quoted: msg }).catch(() => {});

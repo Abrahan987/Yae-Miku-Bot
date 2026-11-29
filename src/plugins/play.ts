@@ -102,18 +102,7 @@ async function cleanupStalePlayDirectories(): Promise<void> {
             const stat = await fs.stat(directory);
             if (!stat.isDirectory()) return;
 
-            const processMatch = name.match(/^yae-play-(\d+)-/);
-            if (processMatch) {
-                const pid = Number(processMatch[1]);
-                try {
-                    process.kill(pid, 0);
-                    return;
-                } catch (error: any) {
-                    if (error?.code === 'EPERM') return;
-                }
-            } else if (now - stat.mtimeMs < 6 * 60 * 60 * 1000) {
-                return;
-            }
+            if (temporaryDirectories.has(directory) || now - stat.mtimeMs < 60 * 60 * 1000) return;
 
             await fs.rm(directory, { recursive: true, force: true });
         } catch (error) {

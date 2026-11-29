@@ -13,6 +13,7 @@ import { fileURLToPath } from 'url';
 import fs from 'fs';
 import readline from 'readline';
 import qrcode from 'qrcode';
+import { configureTemporaryStorage } from './src/lib/botcontext.ts';
 import { loadDB } from '#db';
 import { loadPlugins, watchPlugins } from '#loader';
 import { handler } from '#handler';
@@ -20,6 +21,8 @@ import { restoreSubBots } from './src/lib/subbot.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
+
+configureTemporaryStorage();
 
 const sDir = path.join(__dirname, 'sessions');
 let mainReconnectTimer: NodeJS.Timeout | undefined;

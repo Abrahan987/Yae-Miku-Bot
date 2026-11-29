@@ -25,27 +25,8 @@ export const menu = [
 export const admin = false;
 export const botAdmin = false;
 
-const processTmpDir = path.join(os.tmpdir(), `yae-miku-stickers-${process.pid}`);
+const processTmpDir = path.join(os.tmpdir(), `yae-miku-stickers-${process.pid}-${randomUUID()}`);
 const legacyTmpDir = path.join(os.tmpdir(), 'yae-miku-stickers');
-
-function isProcessAlive(pid: number): boolean {
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch (error: any) {
-        return error?.code === 'EPERM';
-    }
-}
-
-for (const name of fs.readdirSync(os.tmpdir())) {
-    const match = name.match(/^yae-miku-stickers-(\d+)$/);
-    if (!match || Number(match[1]) === process.pid || isProcessAlive(Number(match[1]))) continue;
-    try {
-        fs.rmSync(path.join(os.tmpdir(), name), { recursive: true, force: true });
-    } catch (error) {
-        console.warn('[STICKER TEMP CLEANUP]:', error);
-    }
-}
 
 fs.mkdirSync(processTmpDir, { recursive: true });
 
@@ -65,17 +46,22 @@ if (fs.existsSync(legacyTmpDir)) {
     }
 }
 
-const stickerProcess = process as NodeJS.Process & { yaeStickerCleanupInstalled?: boolean };
-if (!stickerProcess.yaeStickerCleanupInstalled) {
-    stickerProcess.yaeStickerCleanupInstalled = true;
+const stickerTempKey = Symbol.for('yae.sticker.tempDirectories');
+const stickerProcess = process as NodeJS.Process & { [stickerTempKey]?: Set<string> };
+if (!stickerProcess[stickerTempKey]) {
+    const directories = new Set<string>();
+    stickerProcess[stickerTempKey] = directories;
     process.once('exit', () => {
-        try {
-            fs.rmSync(processTmpDir, { recursive: true, force: true });
-        } catch (error) {
-            console.warn('[STICKER TEMP CLEANUP]:', error);
+        for (const directory of directories) {
+            try {
+                fs.rmSync(directory, { recursive: true, force: true });
+            } catch (error) {
+                console.warn('[STICKER TEMP CLEANUP]:', error);
+            }
         }
     });
 }
+stickerProcess[stickerTempKey].add(processTmpDir);
 
 const shapeArgs: Record<string, string> = {
     '-c': 'circle',
