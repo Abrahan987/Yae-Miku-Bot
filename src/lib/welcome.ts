@@ -30,7 +30,11 @@ export async function sendWelcome(
         try {
             url = await sock.profilePictureUrl(target, 'image');
         } catch (error) {
-            console.warn('[WELCOME PHOTO LOOKUP]:', target, error);
+            const status = Number((error as any)?.data || (error as any)?.output?.statusCode);
+            const code = String((error as any)?.message || '');
+            if (![401, 403, 404].includes(status) && !/item-not-found|not-authorized/i.test(code)) {
+                console.warn('[WELCOME PHOTO LOOKUP]:', target, error);
+            }
             continue;
         }
         if (!url) continue;

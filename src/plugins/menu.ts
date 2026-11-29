@@ -386,6 +386,7 @@ ${categoriesContent}
             console.error('[MENU BANNER ERROR]:', error);
 
             if (
+                (error as any)?.code !== 'ENOSPC' &&
                 banner.url !== global.icono &&
                 global.icono
             ) {

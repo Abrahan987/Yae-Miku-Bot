@@ -25,8 +25,57 @@ export const menu = [
 export const admin = false;
 export const botAdmin = false;
 
-const tmpDir = path.join(os.tmpdir(), 'yae-miku-stickers');
-if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
+const processTmpDir = path.join(os.tmpdir(), `yae-miku-stickers-${process.pid}`);
+const legacyTmpDir = path.join(os.tmpdir(), 'yae-miku-stickers');
+
+function isProcessAlive(pid: number): boolean {
+    try {
+        process.kill(pid, 0);
+        return true;
+    } catch (error: any) {
+        return error?.code === 'EPERM';
+    }
+}
+
+for (const name of fs.readdirSync(os.tmpdir())) {
+    const match = name.match(/^yae-miku-stickers-(\d+)$/);
+    if (!match || Number(match[1]) === process.pid || isProcessAlive(Number(match[1]))) continue;
+    try {
+        fs.rmSync(path.join(os.tmpdir(), name), { recursive: true, force: true });
+    } catch (error) {
+        console.warn('[STICKER TEMP CLEANUP]:', error);
+    }
+}
+
+fs.mkdirSync(processTmpDir, { recursive: true });
+
+if (fs.existsSync(legacyTmpDir)) {
+    const staleBefore = Date.now() - 60 * 60 * 1000;
+    const ownedFile = /^(?:in-|out-|audio-in-|audio-sticker-|audio-track-|frame-|normalized-)[\w.-]+$/;
+    for (const name of fs.readdirSync(legacyTmpDir)) {
+        if (!ownedFile.test(name)) continue;
+        const file = path.join(legacyTmpDir, name);
+        try {
+            if (fs.statSync(file).isFile() && fs.statSync(file).mtimeMs < staleBefore) {
+                fs.unlinkSync(file);
+            }
+        } catch (error) {
+            console.warn('[STICKER TEMP CLEANUP]:', file, error);
+        }
+    }
+}
+
+const stickerProcess = process as NodeJS.Process & { yaeStickerCleanupInstalled?: boolean };
+if (!stickerProcess.yaeStickerCleanupInstalled) {
+    stickerProcess.yaeStickerCleanupInstalled = true;
+    process.once('exit', () => {
+        try {
+            fs.rmSync(processTmpDir, { recursive: true, force: true });
+        } catch (error) {
+            console.warn('[STICKER TEMP CLEANUP]:', error);
+        }
+    });
+}
 
 const shapeArgs: Record<string, string> = {
     '-c': 'circle',
@@ -52,6 +101,7 @@ const effectArgs: Record<string, string> = {
 
 const isUrl = (text: string) => /^https?:\/\/\S+$/i.test(text);
 const MAX_STICKER_BYTES = 900 * 1024;
+const MAX_INPUT_BYTES = 20 * 1024 * 1024;
 
 function installAudioStickerSupport(): void {
     const Message = proto.Message as any;
@@ -241,11 +291,43 @@ async function addExif(buffer: Buffer, packname: string, author: string, emoji =
     return await img.save(null);
 }
 
-async function downloadQuoted(media: any, type: string): Promise<Buffer> {
-    const stream = await downloadContentFromMessage(media, type as any);
+async function collectMedia(stream: AsyncIterable<Uint8Array>): Promise<Buffer> {
     const chunks: Buffer[] = [];
-    for await (const c of stream) chunks.push(c);
-    const buffer = Buffer.concat(chunks);
+    let total = 0;
+    for await (const chunk of stream) {
+        total += chunk.length;
+        if (total > MAX_INPUT_BYTES) {
+            throw new Error('El archivo supera el límite de 20 MB.');
+        }
+        chunks.push(Buffer.from(chunk));
+    }
+    if (!total) throw new Error('El archivo multimedia está vacío.');
+    return Buffer.concat(chunks, total);
+}
+
+async function downloadQuoted(media: any, type: string, quoted?: any): Promise<Buffer> {
+    let buffer: Buffer;
+    if (quoted?.type === `${type}Message` && typeof quoted.download === 'function') {
+        try {
+            const downloaded = await quoted.download();
+            if (downloaded?.length) {
+                if (downloaded.length > MAX_INPUT_BYTES) {
+                    throw new Error('El archivo supera el límite de 20 MB.');
+                }
+                buffer = downloaded;
+            } else {
+                throw new Error('No se pudo recuperar el archivo citado.');
+            }
+        } catch (error: any) {
+            if (error?.message?.includes('límite de 20 MB')) throw error;
+            if (!media?.mediaKey || !(media?.directPath || media?.url)) throw error;
+            const stream = await downloadContentFromMessage(media, type as any);
+            buffer = await collectMedia(stream);
+        }
+    } else {
+        const stream = await downloadContentFromMessage(media, type as any);
+        buffer = await collectMedia(stream);
+    }
     if (type !== 'sticker' || !buffer.length) return buffer;
 
     const image = new (webp as any).Image();
@@ -266,9 +348,9 @@ async function normalizeAnimatedWebp(buffer: Buffer, stamp: string, files: strin
         start: 0,
         end: frameCount - 1
     });
-    const sequence = path.join(tmpDir, `frame-${stamp}-%06d.webp`);
+    const sequence = path.join(processTmpDir, `frame-${stamp}-%06d.webp`);
     for (let i = 0; i < frameBuffers.length; i++) {
-        const framePath = path.join(tmpDir, `frame-${stamp}-${String(i).padStart(6, '0')}.webp`);
+        const framePath = path.join(processTmpDir, `frame-${stamp}-${String(i).padStart(6, '0')}.webp`);
         files.push(framePath);
         fs.writeFileSync(framePath, frameBuffers[i]);
     }
@@ -277,7 +359,7 @@ async function normalizeAnimatedWebp(buffer: Buffer, stamp: string, files: strin
         .map((frame: any) => Number(frame.delay) || 100);
     const averageDelay = delays.reduce((sum: number, delay: number) => sum + delay, 0) / delays.length;
     const fps = Math.max(5, Math.min(30, Math.round(1000 / averageDelay)));
-    const gifPath = path.join(tmpDir, `normalized-${stamp}.gif`);
+    const gifPath = path.join(processTmpDir, `normalized-${stamp}.gif`);
     files.push(gifPath);
     await runFFmpegArgs([
         '-y', '-framerate', String(fps), '-i', sequence, '-t', '10',
@@ -313,9 +395,9 @@ async function makeAudioSticker(sock: any, msg: any, files: string[], packname: 
     if (source.length > 20 * 1024 * 1024) throw new Error('El video supera el límite de 20 MB.');
 
     const stamp = randomUUID();
-    const inputPath = path.join(tmpDir, `audio-in-${stamp}.mp4`);
-    const stickerPath = path.join(tmpDir, `audio-sticker-${stamp}.webp`);
-    const audioPath = path.join(tmpDir, `audio-track-${stamp}.ogg`);
+    const inputPath = path.join(processTmpDir, `audio-in-${stamp}.mp4`);
+    const stickerPath = path.join(processTmpDir, `audio-sticker-${stamp}.webp`);
+    const audioPath = path.join(processTmpDir, `audio-track-${stamp}.ogg`);
     files.push(inputPath, stickerPath, audioPath);
     fs.writeFileSync(inputPath, source);
 
@@ -395,8 +477,8 @@ async function downloadBrat(text: string, endpoint: string): Promise<{ buffer: B
 
 async function makeSticker(buffer: Buffer, ext: string, animated: boolean, shape: string | undefined, effects: string[], packname: string, author: string, files: string[]): Promise<Buffer> {
     const stamp = randomUUID();
-    const inputPath = path.join(tmpDir, `in-${stamp}.${ext}`);
-    const outputPath = path.join(tmpDir, `out-${stamp}.webp`);
+    const inputPath = path.join(processTmpDir, `in-${stamp}.${ext}`);
+    const outputPath = path.join(processTmpDir, `out-${stamp}.webp`);
     files.push(inputPath, outputPath);
     fs.writeFileSync(inputPath, buffer);
     const conversionInput = ext === 'webp' && animated
@@ -491,16 +573,19 @@ export default async function (sock: any, msg: any, extra: any) {
             if (mediaType === 'video' && (media.seconds || 0) > 15) {
                 return msg.reply('⚠️ El video no puede durar más de 15 segundos.');
             }
-            inputBuffer = await downloadQuoted(media, mediaType);
+            inputBuffer = await downloadQuoted(media, mediaType, msg.quoted);
             isAnimated = mediaType === 'video' || /gif/i.test(mime) || (mediaType === 'sticker' && !!media.isAnimated);
             ext = mediaType === 'video' ? 'mp4' : mediaType === 'sticker' ? 'webp' : /png/i.test(mime) ? 'png' : 'jpg';
         } else if (urlArg) {
             if (!/\.(jpe?g|png|gif|webp|mp4|mov|webm|mkv)(\?.*)?$/i.test(urlArg)) {
                 return msg.reply('⚠️ La URL debe ser de una imagen (jpg, png, gif, webp) o video (mp4, mov, webm, mkv).');
             }
-            const res = await fetch(urlArg);
+            const res = await fetch(urlArg, { signal: AbortSignal.timeout(60000) });
             if (!res.ok) return msg.reply('⚠️ No pude descargar ese archivo desde la URL.');
-            inputBuffer = Buffer.from(await res.arrayBuffer());
+            if (Number(res.headers.get('content-length') || 0) > MAX_INPUT_BYTES) {
+                return msg.reply('⚠️ El archivo supera el límite de 20 MB.');
+            }
+            inputBuffer = await collectMedia(res.body!);
             const m = urlArg.match(/\.(jpe?g|png|gif|webp|mp4|mov|webm|mkv)(\?.*)?$/i);
             ext = (m?.[1] || 'img').toLowerCase();
             isAnimated = /^(gif|mp4|mov|webm|mkv)$/.test(ext);
@@ -520,6 +605,9 @@ export default async function (sock: any, msg: any, extra: any) {
         await sock.sendMessage(msg.chat, { sticker: finalBuffer }, { quoted: msg });
     } catch (error: any) {
         console.error('[STICKER ERROR]:', error);
+        if (error?.code === 'ENOSPC') {
+            return msg.reply('⚠️ No hay suficiente espacio temporal para crear el sticker. Elimina archivos temporales del servidor o libera almacenamiento e inténtalo de nuevo.');
+        }
         const brat = ['brat', 'bratv', 'bratvideo', 'bratanime'].includes(String(extra.command || '').toLowerCase());
         return msg.reply(
             `⚠️ *ERROR AL CREAR STICKER*\n\n` +

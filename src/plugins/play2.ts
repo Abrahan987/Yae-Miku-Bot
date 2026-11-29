@@ -5,6 +5,7 @@ export const command = ['play2', 'mp4', 'ytmp4', 'ytvideo', 'playvideo'];
 export const category = 'descargas';
 export const description = 'Busca y descarga videos de YouTube en formato MP4.';
 const VIDEO_FORMAT = '360p';
+const MAX_VIDEO_BYTES = 150 * 1024 * 1024;
 
 const DEFAULT_AGENT =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
@@ -93,12 +94,13 @@ const downloadBuffer = async (url: string): Promise<Buffer | null> => {
         const res = await axios.get(url, {
             responseType: 'arraybuffer',
             timeout: 120000,
-            maxContentLength: Infinity,
-            maxBodyLength: Infinity,
+            maxContentLength: MAX_VIDEO_BYTES,
+            maxBodyLength: MAX_VIDEO_BYTES,
             maxRedirects: 5,
             headers: { 'User-Agent': DEFAULT_AGENT, 'Accept': '*/*' }
         });
         const buffer = Buffer.from(res.data);
+        if (buffer.length > MAX_VIDEO_BYTES) return null;
         return buffer.length > 10 * 1024 ? buffer : null;
     } catch (err: any) {
         console.log('[PLAY2] Error descargando buffer:', err?.message || err);
@@ -227,4 +229,3 @@ export default async function (sock: any, msg: any, extra: any, db: any) {
         processing.delete(requestKey);
     }
 }
-

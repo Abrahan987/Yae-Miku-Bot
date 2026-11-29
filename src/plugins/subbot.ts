@@ -85,7 +85,9 @@ export default async function (sock: any, msg: any, extra: any) {
         }
     } catch (error: any) {
         tiempos.delete(sender);
-        console.error('[SUBBOT ERROR]:', error);
+        if (!String(error?.message || '').includes('Ya tienes un sub-bot activo')) {
+            console.error('[SUBBOT ERROR]:', error);
+        }
         return msg.reply(`⚠️ ${error?.message || 'Error al vincular el sub-bot.'}`);
     }
 }

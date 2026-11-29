@@ -19,9 +19,9 @@ export const description = 'Busca y descarga canciones de YouTube en formato MP3
 
 const MB = 1024 * 1024;
 const MAX_AUDIO_BYTES = 40 * MB;
-const MAX_CACHE_BYTES = 120 * MB;
+const MAX_CACHE_BYTES = 32 * MB;
 const UA = 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36';
-const concurrency = Math.min(4, Math.max(1, Number.parseInt(process.env.YAE_AUDIO_CONCURRENCY || '3', 10) || 3));
+const concurrency = Math.min(4, Math.max(1, Number.parseInt(process.env.YAE_AUDIO_CONCURRENCY || '1', 10) || 1));
 
 interface AudioLink {
     dl: string;
@@ -86,10 +86,86 @@ const temporaryDirectories: Set<string> = processState[tempKey];
 
 const unlinkQuietly = (file: string) => { void fs.unlink(file).catch(() => {}); };
 
+async function cleanupStalePlayDirectories(): Promise<void> {
+    let entries: string[];
+    try {
+        entries = await fs.readdir(tmpdir());
+    } catch (error) {
+        console.warn('[PLAY TEMP CLEANUP]:', error);
+        return;
+    }
+
+    const now = Date.now();
+    await Promise.all(entries.filter(name => name.startsWith('yae-play-')).map(async name => {
+        const directory = join(tmpdir(), name);
+        try {
+            const stat = await fs.stat(directory);
+            if (!stat.isDirectory()) return;
+
+            const processMatch = name.match(/^yae-play-(\d+)-/);
+            if (processMatch) {
+                const pid = Number(processMatch[1]);
+                try {
+                    process.kill(pid, 0);
+                    return;
+                } catch (error: any) {
+                    if (error?.code === 'EPERM') return;
+                }
+            } else if (now - stat.mtimeMs < 6 * 60 * 60 * 1000) {
+                return;
+            }
+
+            await fs.rm(directory, { recursive: true, force: true });
+        } catch (error) {
+            console.warn('[PLAY TEMP CLEANUP]:', directory, error);
+        }
+    }));
+}
+
+const stalePlayCleanup = cleanupStalePlayDirectories();
+
+async function cleanupStalePlayDirectories(): Promise<void> {
+    let entries: string[];
+    try {
+        entries = await fs.readdir(tmpdir());
+    } catch (error) {
+        console.warn('[PLAY TEMP CLEANUP]:', error);
+        return;
+    }
+
+    const now = Date.now();
+    await Promise.all(entries.filter(name => name.startsWith('yae-play-')).map(async name => {
+        const directory = join(tmpdir(), name);
+        try {
+            const stat = await fs.stat(directory);
+            if (!stat.isDirectory()) return;
+
+            const processMatch = name.match(/^yae-play-(\d+)-/);
+            if (processMatch) {
+                const pid = Number(processMatch[1]);
+                try {
+                    process.kill(pid, 0);
+                    return;
+                } catch (error: any) {
+                    if (error?.code === 'EPERM') return;
+                }
+            } else if (now - stat.mtimeMs < 6 * 60 * 60 * 1000) {
+                return;
+            }
+
+            await fs.rm(directory, { recursive: true, force: true });
+        } catch (error) {
+            console.warn('[PLAY TEMP CLEANUP]:', directory, error);
+        }
+    }));
+}
+
+const stalePlayCleanup = cleanupStalePlayDirectories();
+
 const audioCache = new LRUCache<string, AudioFile>({
     maxSize: MAX_CACHE_BYTES,
     sizeCalculation: file => file.bytes,
-    ttl: 45 * 60_000,
+    ttl: 10 * 60_000,
     ttlAutopurge: true,
     dispose: file => {
         file.evicted = true;
@@ -98,7 +174,9 @@ const audioCache = new LRUCache<string, AudioFile>({
 });
 
 async function getTemporaryDirectory(): Promise<string> {
-    temporaryDirectory ??= fs.mkdtemp(join(tmpdir(), 'yae-play-')).then(dir => {
+    temporaryDirectory ??= stalePlayCleanup
+        .then(() => fs.mkdtemp(join(tmpdir(), `yae-play-${process.pid}-`)))
+        .then(dir => {
         temporaryDirectories.add(dir);
         return dir;
     }).catch(error => {
@@ -472,7 +550,10 @@ export default async function (sock: any, msg: any, extra: any, db: any) {
         else if (job) void job.then(releaseAudio, () => {});
     }
 }
+<<<<<<< HEAD
 
 
 
 
+=======
+>>>>>>> 9dbcb61 (Reduce temporary storage usage)
