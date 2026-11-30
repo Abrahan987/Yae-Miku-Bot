@@ -4,30 +4,28 @@ import axios from 'axios';
 export const command = ['tiktoksearch', 'ttsearch', 'tts'];
 export const category = 'descargas';
 export const description = 'Busca videos en TikTok y envía los primeros 5 resultados.';
+export const needsGroupMetadata = false;
 
-const API = 'https://www.tikwm.com';
+const API = 'https://api.stellarwa.xyz/search/tiktok';
 const MAX_VIDEOS = 5;
-const MAX_BYTES = 50 * 1024 * 1024;
+const MAX_SIZE = 50 * 1024 * 1024;
+
+const processing = new Set<string>();
 
 const headers = {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36',
-    'Accept': 'application/json, text/plain, */*',
-    'Referer': 'https://www.tikwm.com/'
+    Accept: '*/*'
 };
 
-function absoluteUrl(value: unknown): string | null {
-    if (typeof value !== 'string' || !value.trim()) {
-        return null;
-    }
+function validUrl(value: unknown): string | null {
+    if (typeof value !== 'string') return null;
 
     try {
-        const url = new URL(value, API);
+        const url = new URL(value);
 
-        if (!['http:', 'https:'].includes(url.protocol)) {
-            return null;
-        }
-
-        return url.href;
+        return ['http:', 'https:'].includes(url.protocol)
+            ? url.href
+            : null;
     } catch {
         return null;
     }
@@ -42,118 +40,147 @@ function formatNumber(value: unknown): string {
 }
 
 async function searchTikTok(query: string): Promise<any[]> {
-    const params = new URLSearchParams({
-        keywords: query,
-        count: String(MAX_VIDEOS),
-        cursor: '0',
-        web: '1',
-        hd: '1'
+    const key = String(global.key || '').trim();
+
+    if (!key) {
+        throw new Error('No se configuró global.key');
+    }
+
+    const response = await axios.get(API, {
+        params: {
+            query,
+            key
+        },
+        headers,
+        timeout: 60000
     });
 
-    const { data } = await axios.post(
-        `${API}/api/feed/search`,
-        params.toString(),
-        {
-            timeout: 45000,
-            headers: {
-                ...headers,
-                'Content-Type': 'application/x-www-form-urlencoded'
-            }
-        }
-    );
+    const data = response.data;
 
-    if (Number(data?.code) !== 0) {
+    if (data?.status === false) {
         throw new Error(
-            data?.msg || 'TikWM rechazó la búsqueda'
+            String(data?.message || 'Stellar rechazó la búsqueda')
         );
     }
 
-    const videos = data?.data?.videos;
+    const results =
+        Array.isArray(data?.data)
+            ? data.data
+            : Array.isArray(data?.result)
+                ? data.result
+                : Array.isArray(data?.data?.result)
+                    ? data.data.result
+                    : Array.isArray(data?.data?.videos)
+                        ? data.data.videos
+                        : [];
 
-    if (!Array.isArray(videos)) {
-        return [];
-    }
-
-    return videos
-        .filter((video: any) => video && typeof video === 'object')
+    return results
+        .filter((video: any) =>
+            video &&
+            typeof video === 'object' &&
+            (validUrl(video.dl) || validUrl(video.dl_hd))
+        )
         .slice(0, MAX_VIDEOS);
-}
-
-async function getDownloadUrl(video: any): Promise<string | null> {
-    const direct = absoluteUrl(
-        video?.hdplay || video?.play || video?.wmplay
-    );
-
-    if (direct) {
-        return direct;
-    }
-
-    const username =
-        typeof video?.author?.unique_id === 'string'
-            ? video.author.unique_id
-            : '';
-
-    const id = String(video?.video_id || video?.id || '');
-
-    if (!username || !/^\d+$/.test(id)) {
-        return null;
-    }
-
-    const tiktokUrl =
-        `https://www.tiktok.com/@${encodeURIComponent(username)}/video/${id}`;
-
-    const { data } = await axios.get(`${API}/api/`, {
-        params: {
-            url: tiktokUrl,
-            hd: 1
-        },
-        headers,
-        timeout: 45000
-    });
-
-    if (Number(data?.code) !== 0 || !data?.data) {
-        return null;
-    }
-
-    return absoluteUrl(
-        data.data.hdplay ||
-        data.data.play ||
-        data.data.wmplay
-    );
 }
 
 async function downloadVideo(url: string): Promise<Buffer> {
     const response = await axios.get(url, {
         responseType: 'arraybuffer',
-        timeout: 90000,
+        timeout: 120000,
         maxRedirects: 5,
-        maxContentLength: MAX_BYTES,
-        maxBodyLength: MAX_BYTES,
-        headers: {
-            'User-Agent': headers['User-Agent'],
-            'Accept': '*/*',
-            'Referer': API
-        }
+        maxContentLength: MAX_SIZE,
+        maxBodyLength: MAX_SIZE,
+        headers
     });
-
-    const buffer = Buffer.from(response.data);
-
-    if (buffer.length < 1024 || buffer.length > MAX_BYTES) {
-        throw new Error('Tamaño de video no permitido');
-    }
 
     const contentType = String(
         response.headers['content-type'] || ''
     ).toLowerCase();
 
     if (
-        contentType.includes('application/json') ||
-        contentType.includes('text/html')
+        contentType.includes('text/html') ||
+        contentType.includes('application/json')
     ) {
-        throw new Error('TikWM devolvió una respuesta que no es video');
+        throw new Error('El servidor no devolvió un video');
+    }
+
+    const buffer = Buffer.from(response.data);
+
+    if (buffer.length < 1024) {
+        throw new Error('El video descargado está vacío');
+    }
+
+    if (buffer.length > MAX_SIZE) {
+        throw new Error('El video supera el límite permitido');
     }
 
     return buffer;
+}
+
+async function sendVideo(
+    sock: any,
+    msg: any,
+    video: any,
+    caption: string
+): Promise<void> {
+    const urls = [
+        validUrl(video.dl),
+        validUrl(video.dl_hd)
+    ].filter((url): url is string => Boolean(url));
+
+    if (!urls.length) {
+        throw new Error('El resultado no contiene enlaces');
+    }
+
+    let lastError: unknown;
+
+    for (const url of [...new Set(urls)]) {
+        try {
+            await sock.sendMessage(
+                msg.from,
+                {
+                    video: { url },
+                    mimetype: 'video/mp4',
+                    caption
+                },
+                { quoted: msg }
+            );
+
+            return;
+        } catch (error: any) {
+            lastError = error;
+
+            console.log(
+                '[TIKTOK SEARCH] Envío por URL falló:',
+                error?.message || error
+            );
+        }
+
+        try {
+            const buffer = await downloadVideo(url);
+
+            await sock.sendMessage(
+                msg.from,
+                {
+                    video: buffer,
+                    mimetype: 'video/mp4',
+                    caption
+                },
+                { quoted: msg }
+            );
+
+            return;
+        } catch (error: any) {
+            lastError = error;
+
+            console.log(
+                '[TIKTOK SEARCH] Envío por buffer falló:',
+                error?.message || error
+            );
+        }
+    }
+
+    throw lastError || new Error('No se pudo enviar el video');
 }
 
 export default async function (
@@ -172,10 +199,20 @@ export default async function (
             `🍓͜ᩧ𑂳ᰍ  𝚃𝙸𝙺𝚃𝙾𝙺\n\n` +
             `🪷 𝙴𝚂𝙲𝚁𝙸𝙱𝙴 𝙰𝙻𝙶𝙾 𝙿𝙰𝚁𝙰 𝙱𝚄𝚂𝙲𝙰𝚁\n\n` +
             `𝙴𝙹𝙴𝙼𝙿𝙻𝙾\n` +
-            `> ${global.prefix[0]}ttsearch rizos\n\n` +
+            `> ${global.prefix[0]}ttsearch marin kitagawa\n\n` +
             `ꨄ︎ ${global.nmcreador}`
         );
     }
+
+    const requestKey = `${msg.from}:${query.toLowerCase()}`;
+
+    if (processing.has(requestKey)) {
+        return msg.reply(
+            '🍥 𝙴𝚂𝙰 𝙱Ú𝚂𝚀𝚄𝙴𝙳𝙰 𝚈𝙰 𝙴𝚂𝚃Á 𝙴𝙽 𝙿𝚁𝙾𝙲𝙴𝚂𝙾'
+        );
+    }
+
+    processing.add(requestKey);
 
     try {
         await msg.reply(
@@ -192,7 +229,7 @@ export default async function (
 
         if (!videos.length) {
             return msg.reply(
-                `⚠︎ 𝙽𝙾 𝙴𝙽𝙲𝙾𝙽𝚃𝚁É 𝚅Í𝙳𝙴𝙾𝚂 𝙿𝙰𝚁𝙰 𝙴𝚂𝙰 𝙱Ú𝚂𝚀𝚄𝙴𝙳𝙰`
+                '⚠︎ 𝙽𝙾 𝙴𝙽𝙲𝙾𝙽𝚃𝚁É 𝚅Í𝙳𝙴𝙾𝚂 𝙿𝙰𝚁𝙰 𝙴𝚂𝙰 𝙱Ú𝚂𝚀𝚄𝙴𝙳𝙰'
             );
         }
 
@@ -201,34 +238,42 @@ export default async function (
         for (let i = 0; i < videos.length; i++) {
             const video = videos[i];
 
-            const author = video.author || {};
             const stats = video.stats || {};
+            const author = video.author || {};
 
-            const title =
-                String(video.title || video.desc || 'Sin título');
+            const title = String(
+                video.title || 'Sin título'
+            );
 
-            const username =
+            const username = String(
                 author.unique_id ||
                 author.username ||
                 author.nickname ||
-                'Desconocido';
+                'Desconocido'
+            );
 
-            const nickname = author.nickname || username;
+            const nickname = String(
+                author.nickname || username
+            );
 
             const views = formatNumber(
-                video.play_count ?? stats.views ?? stats.plays
+                stats.plays ?? stats.views
             );
 
             const likes = formatNumber(
-                video.digg_count ?? stats.likes
+                stats.likes
             );
 
             const comments = formatNumber(
-                video.comment_count ?? stats.comments
+                stats.comments
             );
 
             const shares = formatNumber(
-                video.share_count ?? stats.shares
+                stats.shares
+            );
+
+            const duration = String(
+                video.duration || 'N/A'
             );
 
             const caption =
@@ -240,7 +285,7 @@ export default async function (
                 `🪷 𝚃Í𝚃𝚄𝙻𝙾 ── ${title}\n` +
                 `🍥 𝙰𝚄𝚃𝙾𝚁 ── ${nickname}\n` +
                 `> 𝚄𝚂𝚄𝙰𝚁𝙸𝙾 ── @${username}\n` +
-                `> 𝙳𝚄𝚁𝙰𝙲𝙸Ó𝙽 ── ${video.duration || 'N/A'}\n` +
+                `> 𝙳𝚄𝚁𝙰𝙲𝙸Ó𝙽 ── ${duration}\n` +
                 `> 𝚅𝙸𝚂𝚃𝙰𝚂 ── ${views}\n` +
                 `> 𝙻𝙸𝙺𝙴𝚂 ── ${likes}\n` +
                 `> 𝙲𝙾𝙼𝙴𝙽𝚃𝙰𝚁𝙸𝙾𝚂 ── ${comments}\n` +
@@ -248,28 +293,21 @@ export default async function (
                 `ꨄ︎ ${global.nmcreador}`;
 
             try {
-                const url = await getDownloadUrl(video);
-
-                if (!url) {
-                    throw new Error('No hay URL de descarga');
-                }
-
-                const buffer = await downloadVideo(url);
-
-                await sock.sendMessage(
-                    msg.from,
-                    {
-                        video: buffer,
-                        mimetype: 'video/mp4',
-                        caption
-                    },
-                    { quoted: msg }
+                await sendVideo(
+                    sock,
+                    msg,
+                    video,
+                    caption
                 );
 
                 sent++;
+
+                console.log(
+                    `[TIKTOK SEARCH] Video ${i + 1}/${videos.length} enviado`
+                );
             } catch (error: any) {
                 console.error(
-                    `[TIKTOK SEARCH] Video ${i + 1}:`,
+                    `[TIKTOK SEARCH] Error en video ${i + 1}:`,
                     error?.message || error
                 );
 
@@ -279,9 +317,9 @@ export default async function (
             }
         }
 
-        if (!sent) {
+        if (sent === 0) {
             await msg.reply(
-                `⚠︎ 𝙽𝙾 𝙵𝚄𝙴 𝙿𝙾𝚂𝙸𝙱𝙻𝙴 𝙴𝙽𝚅𝙸𝙰𝚁 𝙻𝙾𝚂 𝚅Í𝙳𝙴𝙾𝚂`
+                '⚠︎ 𝙽𝙾 𝙵𝚄𝙴 𝙿𝙾𝚂𝙸𝙱𝙻𝙴 𝙴𝙽𝚅𝙸𝙰𝚁 𝙻𝙾𝚂 𝚅Í𝙳𝙴𝙾𝚂'
             );
         }
     } catch (error: any) {
@@ -293,7 +331,9 @@ export default async function (
         );
 
         await msg.reply(
-            `⚠︎ 𝙾𝙲𝚄𝚁𝚁𝙸Ó 𝚄𝙽 𝙴𝚁𝚁𝙾𝚁 𝙰𝙻 𝙱𝚄𝚂𝙲𝙰𝚁 𝙴𝙽 𝚃𝙸𝙺𝚃𝙾𝙺`
+            '⚠︎ 𝙾𝙲𝚄𝚁𝚁𝙸Ó 𝚄𝙽 𝙴𝚁𝚁𝙾𝚁 𝙰𝙻 𝙱𝚄𝚂𝙲𝙰𝚁 𝙴𝙽 𝚃𝙸𝙺𝚃𝙾𝙺'
         );
+    } finally {
+        processing.delete(requestKey);
     }
 }
