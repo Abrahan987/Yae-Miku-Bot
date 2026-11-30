@@ -1,7 +1,7 @@
 import './config.ts';
 import type { WASocket } from '@whiskeysockets/baileys';
 import { serialize, UserJid, decodeJid, rememberParticipants, learnLid } from '#simple';
-import { getUser, getGroup, updateUser, incrementCommandCount, incrementMessageCount, getSetting, isGroupUserMuted } from '#db';
+import { getUser, getGroup, updateUser, incrementCommandCount, incrementMessageCount, getSetting, isGroupUserMuted, getGroupRestriction } from '#db';
 import { commandMap, pluginData } from '#loader';
 import { getPrimary } from './src/lib/primary.ts';
 import { isAntilinkEnabled, containsLink, containsWhatsappLink } from './src/lib/antilink.ts';
@@ -502,6 +502,37 @@ export function handler(sock: WASocket) {
                 }
 
                 const parsed = extractCommandInfo(text);
+                if (msg.isGroup) {
+                    let restriction: ReturnType<typeof getGroupRestriction> = null;
+                    let restrictionCheckFailed = false;
+                    try {
+                        restriction = getGroupRestriction(msg.from);
+                    } catch (error) {
+                        restrictionCheckFailed = true;
+                        console.error('[GROUP RESTRICTION CHECK]:', error);
+                    }
+                    if (restrictionCheckFailed) continue;
+                    if (restriction) {
+                        const ownerManagementCommand = parsed?.cleanCmd === 'gpgus' &&
+                            isOwnerPerm(sock, msg, rawMsg);
+                        if (!ownerManagementCommand) {
+                            if (parsed) {
+                                const until = Number(restriction.until_time) > 0
+                                    ? new Date(Number(restriction.until_time)).toLocaleString('es')
+                                    : 'permanente';
+                                void sock.sendMessage(msg.from, {
+                                    text: yae(
+                                        '𝙶𝚁𝚄𝙿𝙾 𝚁𝙴𝚂𝚃𝚁𝙸𝙽𝙶𝙸𝙳𝙾',
+                                        `Yae está restringido en este grupo.\n\nRazón: ${restriction.reason}\nTiempo: ${until}\n\nSi crees que es un error, usa el comando .owner y contacta con el owner.`
+                                    )
+                                }, { quoted: msg }).catch((error: unknown) => {
+                                    console.error('[GROUP RESTRICTION NOTICE]:', error);
+                                });
+                            }
+                            continue;
+                        }
+                    }
+                }
                 const allowDownloaderLink = Boolean(
                     parsed &&
                     commandMap.has(parsed.cleanCmd) &&

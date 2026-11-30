@@ -64,6 +64,14 @@ export async function loadDB() {
             PRIMARY KEY (groupJid, userJid)
         );
 
+        CREATE TABLE IF NOT EXISTS group_restrictions (
+            groupJid TEXT PRIMARY KEY,
+            reason TEXT NOT NULL,
+            restricted_by TEXT NOT NULL,
+            until_time INTEGER DEFAULT 0,
+            created_at INTEGER NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS message_stats (
             groupJid TEXT NOT NULL,
             userJid TEXT NOT NULL,
@@ -393,6 +401,50 @@ export function isGroupUserMuted(groupJid: string, jids: string[]): boolean {
     return Boolean(db.prepare(
         `SELECT 1 FROM group_muted_users WHERE groupJid = ? AND userJid IN (${placeholders}) LIMIT 1`
     ).get(groupJid, ...ids));
+}
+
+export function getGroupRestriction(groupJid: string): {
+    groupJid: string;
+    reason: string;
+    restricted_by: string;
+    until_time: number;
+    created_at: number;
+} | null {
+    if (!groupJid.endsWith('@g.us')) return null;
+    const row = db.prepare(`
+        SELECT groupJid, reason, restricted_by, until_time, created_at
+        FROM group_restrictions
+        WHERE groupJid = ?
+    `).get(groupJid) as any;
+    if (!row) return null;
+    if (Number(row.until_time) > 0 && Number(row.until_time) <= Date.now()) {
+        db.prepare('DELETE FROM group_restrictions WHERE groupJid = ?').run(groupJid);
+        return null;
+    }
+    return row;
+}
+
+export function setGroupRestriction(
+    groupJid: string,
+    reason: string,
+    restrictedBy: string,
+    untilTime = 0
+): void {
+    if (!groupJid.endsWith('@g.us')) throw new Error('El identificador no corresponde a un grupo.');
+    db.prepare(`
+        INSERT INTO group_restrictions (groupJid, reason, restricted_by, until_time, created_at)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(groupJid) DO UPDATE SET
+            reason = excluded.reason,
+            restricted_by = excluded.restricted_by,
+            until_time = excluded.until_time,
+            created_at = excluded.created_at
+    `).run(groupJid, reason, restrictedBy, untilTime, Date.now());
+}
+
+export function removeGroupRestriction(groupJid: string): boolean {
+    if (!groupJid.endsWith('@g.us')) return false;
+    return db.prepare('DELETE FROM group_restrictions WHERE groupJid = ?').run(groupJid).changes > 0;
 }
 
 export function getTopActive(
