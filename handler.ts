@@ -27,7 +27,7 @@ const metaTtlMs = 300000;
 const processedIdsSet = new Set<string>();
 const processedIdsQueue: string[] = [];
 const socketIds = new WeakMap<object, number>();
-const observedMessageSockets = new WeakSet<object>();
+const observedMessageTypes = new WeakMap<object, Set<string>>();
 const observedCommandSockets = new WeakSet<object>();
 let nextSocketId = 0;
 const groupMetaCache = new LRUCache<string, { metadata: any; ts: number }>({ max: 500, ttl: metaTtlMs });
@@ -477,8 +477,13 @@ export function handler(sock: WASocket) {
     });
 
     on('messages.upsert', async ({ messages, type }) => {
-        if (!observedMessageSockets.has(sock)) {
-            observedMessageSockets.add(sock);
+        let observedTypes = observedMessageTypes.get(sock);
+        if (!observedTypes) {
+            observedTypes = new Set<string>();
+            observedMessageTypes.set(sock, observedTypes);
+        }
+        if (!observedTypes.has(String(type))) {
+            observedTypes.add(String(type));
             console.info(`[BOT PIPELINE] Primer evento de mensajes recibido (tipo: ${type}, cantidad: ${messages?.length || 0}).`);
         }
         if (type !== 'notify' || !Array.isArray(messages)) return;
