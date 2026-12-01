@@ -4,6 +4,7 @@ import pino from 'pino';
 import makeWASocket, {
     useMultiFileAuthState,
     fetchLatestBaileysVersion,
+    fetchLatestWaWebVersion,
     makeCacheableSignalKeyStore,
     DisconnectReason,
     Browsers
@@ -33,7 +34,7 @@ const reconnectTimers = new Map<string, NodeJS.Timeout>();
 const sessionTokens = new Map<string, symbol>();
 const pendingBots = new Map<string, any>();
 const connectionTimers = new Map<string, NodeJS.Timeout>();
-const pairingTimers = new Map<string, NodeJS.Timeout>();
+const pairingCodeRequests = new WeakSet<object>();
 
 function clearTimer(timers: Map<string, NodeJS.Timeout>, phone: string): void {
     const timer = timers.get(phone);
@@ -47,7 +48,6 @@ function stopSession(phone: string, token?: symbol): void {
 
     clearTimer(reconnectTimers, phone);
     clearTimer(connectionTimers, phone);
-    clearTimer(pairingTimers, phone);
 
     const pending = pendingBots.get(phone);
     const active = activeBots.get(phone);
@@ -79,11 +79,63 @@ function cleanJid(jid: string = ''): string {
 }
 
 async function getVersion(): Promise<any> {
+    const liveVersion = await fetchLatestWaWebVersion();
+    if (liveVersion.isLatest) return liveVersion.version;
+
+    const baileysVersion = await fetchLatestBaileysVersion();
+    console.warn(
+        `[SUBBOT VERSION] No pude obtener la revision web actual; uso ${baileysVersion.version.join('.')}.`,
+        liveVersion.error
+    );
+    return baileysVersion.version;
+}
+
+async function sendSubBotPairingCode(
+    sock: any,
+    phone: string,
+    mainSocket: any,
+    mainChat: string,
+    mainMsg: any,
+    ensureCurrent: () => boolean
+): Promise<void> {
+    if (!ensureCurrent() || !sock.ws?.isOpen) return;
+    if (pairingCodeRequests.has(sock)) return;
+    pairingCodeRequests.add(sock);
+
     try {
-        const { version } = await fetchLatestBaileysVersion();
-        return version;
-    } catch {
-        return [2, 3000, 1033105955];
+        const code = await sock.requestPairingCode(phone);
+        if (!ensureCurrent()) return;
+
+        const info = await mainSocket.sendMessage(
+            mainChat,
+            {
+                text:
+                    `🪷 *𝗦𝗨𝗕-𝗕𝗢𝗧 • 𝗖𝗢́𝗗𝗜𝗚𝗢*\n` +
+                    `─────── ❀ ───────\n\n` +
+                    `🍓 Abre WhatsApp en el número *${phone}*\n` +
+                    `> 1. Toca los *3 puntos*\n` +
+                    `> 2. *Dispositivos vinculados*\n` +
+                    `> 3. *Vincular con el número de teléfono*\n` +
+                    `> 4. Ingresa este código tal como aparece 👇\n\n` +
+                    `⏳ Expira en 1 minuto`
+            },
+            { quoted: mainMsg }
+        );
+        const codeMsg = await mainSocket.sendMessage(mainChat, { text: code }, { quoted: mainMsg });
+
+        deleteLater(mainSocket, mainChat, info?.key);
+        deleteLater(mainSocket, mainChat, codeMsg?.key);
+    } catch (error) {
+        console.error('[SUBBOT CODE ERROR]', error);
+        if (!ensureCurrent()) return;
+        stopSession(phone);
+        mainSocket.sendMessage(
+            mainChat,
+            { text: '⚠️ No se pudo generar el código de emparejamiento. Vuelve a ejecutar .code e inténtalo otra vez.' },
+            { quoted: mainMsg }
+        ).catch((sendError: unknown) => {
+            console.error('[SUBBOT CODE NOTICE ERROR]', sendError);
+        });
     }
 }
 
@@ -114,7 +166,6 @@ export async function startSubBot(config: SubBotConfig): Promise<void> {
     const sessionPath = path.join(subsDir, phone);
 
     const sentKeys: any[] = [];
-    let pairingSent = false;
     const ensureCurrent = () => sessionTokens.get(phone) === token;
     const failSession = (error: unknown) => {
         if (!ensureCurrent()) return;
@@ -156,57 +207,14 @@ export async function startSubBot(config: SubBotConfig): Promise<void> {
         pendingBots.set(phone, sock);
         sock.subbotPhone = phone;
         sock.ev.on('creds.update', saveCreds);
-        await handler(sock);
-
-        if (isCode && !state.creds.registered && !pairingSent) {
-            pairingSent = true;
-            const timer = setTimeout(async () => {
-                pairingTimers.delete(phone);
-                if (!ensureCurrent() || pendingBots.get(phone) !== sock) return;
-                try {
-                    const raw: string = await sock.requestPairingCode(phone);
-                    if (!ensureCurrent()) return;
-                    const code = raw?.match(/.{1,4}/g)?.join('-') || raw;
-
-                    const info = await mainSocket.sendMessage(
-                        mainChat,
-                        {
-                            text:
-                                `🪷 *𝗦𝗨𝗕-𝗕𝗢𝗧 • 𝗖𝗢́𝗗𝗜𝗚𝗢*\n` +
-                                `─────── ❀ ───────\n\n` +
-                                `🍓 Abre WhatsApp en el número *${phone}*\n` +
-                                `> 1. Toca los *3 puntos*\n` +
-                                `> 2. *Dispositivos vinculados*\n` +
-                                `> 3. *Vincular con el número de teléfono*\n` +
-                                `> 4. Ingresa el código que te envío abajo 👇\n\n` +
-                                `⏳ Expira en 1 minuto`
-                        },
-                        { quoted: mainMsg }
-                    );
-                    const codeMsg = await mainSocket.sendMessage(mainChat, { text: code }, { quoted: mainMsg });
-
-                    sentKeys.push(info?.key, codeMsg?.key);
-                    deleteLater(mainSocket, mainChat, info?.key);
-                    deleteLater(mainSocket, mainChat, codeMsg?.key);
-                } catch (error) {
-                    console.error('[SUBBOT CODE ERROR]', error);
-                    if (!ensureCurrent()) return;
-                    stopSession(phone, token);
-                    mainSocket.sendMessage(
-                        mainChat,
-                        { text: '⚠️ No se pudo generar el código. Intenta de nuevo.' },
-                        { quoted: mainMsg }
-                    ).catch(() => {});
-                }
-            }, 3000);
-            pairingTimers.set(phone, timer);
-        }
 
         sock.ev.on('connection.update', async (update: any) => {
             if (!ensureCurrent() || (pendingBots.get(phone) !== sock && activeBots.get(phone) !== sock)) return;
             const { connection, lastDisconnect, qr } = update;
 
-            if (qr && !isCode) {
+            if (qr && isCode && !state.creds.registered) {
+                void sendSubBotPairingCode(sock, phone, mainSocket, mainChat, mainMsg, ensureCurrent);
+            } else if (qr && !isCode) {
                 try {
                     const buffer = await qrcode.toBuffer(qr, { scale: 8 });
                     const qrMsg = await mainSocket.sendMessage(
@@ -231,7 +239,6 @@ export async function startSubBot(config: SubBotConfig): Promise<void> {
             if (connection === 'open') {
                 clearTimer(reconnectTimers, phone);
                 clearTimer(connectionTimers, phone);
-                clearTimer(pairingTimers, phone);
                 connecting.delete(phone);
                 retries.delete(phone);
                 pendingBots.delete(phone);
@@ -262,7 +269,15 @@ export async function startSubBot(config: SubBotConfig): Promise<void> {
                 if (activeBots.get(phone) === sock) activeBots.delete(phone);
                 if (pendingBots.get(phone) === sock) pendingBots.delete(phone);
                 clearTimer(connectionTimers, phone);
-                clearTimer(pairingTimers, phone);
+                if (isCode && !state.creds.registered) {
+                    state.creds.me = undefined;
+                    state.creds.pairingCode = undefined;
+                    try {
+                        await saveCreds();
+                    } catch (error) {
+                        console.error(`[SUBBOT ${phone} AUTH CLEANUP]`, error);
+                    }
+                }
 
                 if (code === DisconnectReason.loggedOut) {
                     stopSession(phone, token);
@@ -287,6 +302,8 @@ export async function startSubBot(config: SubBotConfig): Promise<void> {
                 reconnectTimers.set(phone, timer);
             }
         });
+
+        await handler(sock);
 
         const timeout = setTimeout(() => {
             if (!ensureCurrent() || activeBots.has(phone)) return;
