@@ -114,32 +114,21 @@ async function requestMainPairingCode(sock: any, phone: string): Promise<void> {
     if (pairingCodeRequests.has(sock)) return;
     pairingCodeRequests.add(sock);
 
-    const requestCode = async () => {
+    if (activeMainSocket !== sock || !sock.ws?.isOpen) {
+        pairingCodeRequests.delete(sock);
+        return;
+    }
+
+    try {
+        const code = await sock.requestPairingCode(phone);
         if (activeMainSocket !== sock || !sock.ws?.isOpen) return;
-        try {
-            let code = await sock.requestPairingCode(phone);
-            if (activeMainSocket !== sock || !sock.ws?.isOpen) return;
-            code = code?.match(/.{1,4}/g)?.join('-') || code;
-            console.log(`🪷 𝗧𝘂 𝗰𝗼́𝗱𝗶𝗴𝗼 𝗲𝘀: ${rosaLila}${subrayado}${code}${reset}`);
-        } catch (error) {
-            if (activeMainSocket !== sock) return;
-            console.error(
-                `${rojo}[ ERROR ] Falla al generar código de vinculación:${reset}`,
-                error
-            );
-        }
-    };
-
-    const requestAfterHandshake = () => {
-        setTimeout(() => {
-            void requestCode();
-        }, 1500);
-    };
-
-    if (sock.ws?.isOpen) {
-        requestAfterHandshake();
-    } else if (sock.ws && !sock.ws.isClosed && !sock.ws.isClosing) {
-        sock.ws.once('open', requestAfterHandshake);
+        console.log(`🪷 𝗧𝘂 𝗰𝗼́𝗱𝗶𝗴𝗼 𝗲𝘀 (introdúcelo sin guion): ${rosaLila}${subrayado}${code}${reset}`);
+    } catch (error) {
+        if (activeMainSocket !== sock) return;
+        console.error(
+            `${rojo}[ ERROR ] Falla al generar código de vinculación:${reset}`,
+            error
+        );
     }
 }
 
@@ -289,7 +278,9 @@ ${rosa}─────── ❀ ───────${reset}
                     qr
                 } = u;
 
-                if (qr && esQR) {
+                if (qr && usarCodigo && !state.creds.registered && pendingPairingPhone) {
+                    void requestMainPairingCode(sock, pendingPairingPhone);
+                } else if (qr && esQR) {
                     try {
                         const qrTerminal = await qrcode.toString(qr, {
                             type: 'terminal',
@@ -337,6 +328,16 @@ ${rosa}─────── ❀ ───────${reset}
 
                     cleanupMainSocket(sock);
 
+                    if (pendingLoginMethod === 'code' && !state.creds.registered) {
+                        state.creds.me = undefined;
+                        state.creds.pairingCode = undefined;
+                        try {
+                            await saveCreds();
+                        } catch (error) {
+                            console.error(`${rojo}[ ERROR ] No se pudo limpiar el estado de vinculación:${reset}`, error);
+                        }
+                    }
+
                     if (statusCode === 405) {
                         const disconnectReason = String(
                             lastDisconnect?.error?.message || 'sin detalle adicional'
@@ -383,9 +384,6 @@ ${rosa}─────── ❀ ───────${reset}
 
         try {
             await handler(sock);
-            if (usarCodigo && !state.creds.registered && pendingPairingPhone) {
-                void requestMainPairingCode(sock, pendingPairingPhone);
-            }
         } catch (err) {
             console.error(
                 `\n${rojo}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${reset}`
