@@ -3,6 +3,7 @@ import makeWASocket, {
     useMultiFileAuthState,
     DisconnectReason,
     fetchLatestBaileysVersion,
+    fetchLatestWaWebVersion,
     makeCacheableSignalKeyStore,
     Browsers
 } from '@whiskeysockets/baileys';
@@ -157,7 +158,21 @@ async function startBot() {
         }
 
         let { state, saveCreds } = await useMultiFileAuthState(sDir);
-        const { version } = await fetchLatestBaileysVersion();
+        const liveWebVersion = await fetchLatestWaWebVersion();
+        let version = liveWebVersion.version;
+        if (!liveWebVersion.isLatest) {
+            const baileysVersion = await fetchLatestBaileysVersion();
+            version = baileysVersion.version;
+            const versionError = liveWebVersion.error
+                ? ` Detalle: ${String(liveWebVersion.error)}.`
+                : '';
+            console.warn(
+                `${lila}[ WHATSAPP VERSION ] No pude obtener la revisión web actual; ` +
+                `usaré la de Baileys (${version.join('.')}).${versionError}${reset}`
+            );
+        } else {
+            console.log(`${lila}[ WHATSAPP VERSION ] Revisión web actual: ${version.join('.')}${reset}`);
+        }
 
         let opcion = '';
         let usarCodigo = false;
@@ -327,10 +342,10 @@ ${rosa}─────── ❀ ───────${reset}
                             lastDisconnect?.error?.message || 'sin detalle adicional'
                         ).replace(/[\r\n]/g, ' ').slice(0, 300);
                         console.error(
-                            `${rojo}[ CONEXIÓN ] Se detuvo la reconexión automática: el servidor rechazó ` +
-                            `el WebSocket con HTTP 405. Detalle: ${disconnectReason}. ` +
-                            `No es un problema del QR; revisa si el hosting o proxy permite ` +
-                            `WebSocket hacia web.whatsapp.com.${reset}`
+                            `${rojo}[ CONEXIÓN ] WhatsApp rechazó el inicio de sesión (405). ` +
+                            `La reconexión se detuvo para evitar un bucle. Detalle: ${disconnectReason}. ` +
+                            `Reinicia el bot para intentar con la revisión web actual; si continúa, ` +
+                            `el rechazo puede ser temporal o específico de la cuenta.${reset}`
                         );
                         pendingPairingPhone = '';
                         pendingLoginMethod = undefined;
