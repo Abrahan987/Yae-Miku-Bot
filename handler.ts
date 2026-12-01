@@ -605,6 +605,7 @@ export function handler(sock: WASocket) {
                 let isBotAdmin = false;
                 const plugin = runFn.plugin || {};
                 let adminOnly = false;
+                const hasCommandLevelAuthorization = ['bot', 'onlyadmin', 'modoadmin'].includes(cleanCmd);
                 if (msg.isGroup) {
                     try { adminOnly = getSetting(`onlyadmin:${msg.from}`) === '1'; } catch {}
                 }
@@ -654,7 +655,7 @@ export function handler(sock: WASocket) {
                 const reqOwner = Boolean(plugin.owner);
                 const owner = isOwnerPerm(sock, msg, rawMsg);
 
-                if (msg.isGroup && !owner && !isAdmin) {
+                if (msg.isGroup && !owner && !isAdmin && !hasCommandLevelAuthorization) {
                     if (adminOnly) continue;
                 }
 
