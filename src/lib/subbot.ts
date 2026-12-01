@@ -224,9 +224,7 @@ export async function startSubBot(config: SubBotConfig): Promise<void> {
             if (qr && isCode && !state.creds.registered) {
                 void sendSubBotPairingCode(sock, phone, mainSocket, mainChat, mainMsg, ensureCurrent);
             } else if (qr && !isCode) {
-                if (!canNotifyMain(mainSocket, mainChat)) {
-                    console.warn(`[SUBBOT ${phone} QR] No hay un chat de origen para entregar el código QR.`);
-                } else {
+                if (canNotifyMain(mainSocket, mainChat)) {
                     try {
                         const buffer = await qrcode.toBuffer(qr, { scale: 8 });
                         const qrMsg = await mainSocket.sendMessage(
