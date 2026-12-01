@@ -12,6 +12,7 @@ import makeWASocket, {
 import qrcode from 'qrcode';
 import { handler } from '#handler';
 import { commandMap } from '#loader';
+import { makeBaileysSignalRepository } from './baileys_signal.ts';
 import { initializeSubBotConfig } from './subbot_config.ts';
 
 const subsDir = path.join(process.cwd(), 'subs');
@@ -188,6 +189,7 @@ export async function startSubBot(config: SubBotConfig): Promise<void> {
             version,
             logger,
             browser: Browsers.macOS('Safari'),
+            makeSignalRepository: makeBaileysSignalRepository,
             printQRInTerminal: false,
             auth: {
                 creds: state.creds,
