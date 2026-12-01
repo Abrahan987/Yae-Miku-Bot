@@ -29,6 +29,7 @@ let mainReconnectTimer: NodeJS.Timeout | undefined;
 let activeMainSocket: any;
 let pendingPairingPhone = '';
 let pendingLoginMethod: 'qr' | 'code' | undefined;
+const pairingCodeRequests = new WeakSet<object>();
 
 const methodCodeQR = process.argv.includes('--qr');
 const methodCode = process.argv.includes('--code');
@@ -109,20 +110,35 @@ function cleanupMainSocket(sock: any) {
 }
 
 async function requestMainPairingCode(sock: any, phone: string): Promise<void> {
-    try {
-        await sock.waitForSocketOpen();
-        if (activeMainSocket !== sock) return;
+    if (pairingCodeRequests.has(sock)) return;
+    pairingCodeRequests.add(sock);
 
-        let code = await sock.requestPairingCode(phone);
-        code = code?.match(/.{1,4}/g)?.join('-') || code;
-        console.log(`🪷 𝗧𝘂 𝗰𝗼́𝗱𝗶𝗴𝗼 𝗲𝘀: ${rosaLila}${subrayado}${code}${reset}`);
-    } catch (error) {
-        console.error(
-            `${rojo}[ ERROR ] Falla al generar código de vinculación:${reset}`,
-            error
-        );
-        cleanupMainSocket(sock);
-        scheduleMainReconnect(2000);
+    const requestCode = async () => {
+        if (activeMainSocket !== sock || !sock.ws?.isOpen) return;
+        try {
+            let code = await sock.requestPairingCode(phone);
+            if (activeMainSocket !== sock || !sock.ws?.isOpen) return;
+            code = code?.match(/.{1,4}/g)?.join('-') || code;
+            console.log(`🪷 𝗧𝘂 𝗰𝗼́𝗱𝗶𝗴𝗼 𝗲𝘀: ${rosaLila}${subrayado}${code}${reset}`);
+        } catch (error) {
+            if (activeMainSocket !== sock) return;
+            console.error(
+                `${rojo}[ ERROR ] Falla al generar código de vinculación:${reset}`,
+                error
+            );
+        }
+    };
+
+    const requestAfterHandshake = () => {
+        setTimeout(() => {
+            void requestCode();
+        }, 1500);
+    };
+
+    if (sock.ws?.isOpen) {
+        requestAfterHandshake();
+    } else if (sock.ws && !sock.ws.isClosed && !sock.ws.isClosing) {
+        sock.ws.once('open', requestAfterHandshake);
     }
 }
 
@@ -190,6 +206,20 @@ ${rosa}─────── ❀ ───────${reset}
 
         const esQR = opcion === '1' || methodCodeQR;
 
+        if (usarCodigo && !state.creds.registered && !pendingPairingPhone) {
+            console.log(`\n${rosa}Por favor, Ingrese el número de WhatsApp.${reset}`);
+            console.log(`${lila}Ejemplo: +50378666265 (incluye el código de país)${reset}\n`);
+
+            let input = '';
+            do {
+                input = await askQuestion(`${rosa}---> ${reset}`);
+                pendingPairingPhone = normalizePhone(input);
+                if (!/^\d{8,15}$/.test(pendingPairingPhone)) {
+                    console.log(`${rojo}Ingresa un número válido con código de país, solo dígitos.${reset}`);
+                }
+            } while (!/^\d{8,15}$/.test(pendingPairingPhone));
+        }
+
         const sock = makeWASocket({
             logger: P({
                 level: 'silent'
@@ -224,22 +254,6 @@ ${rosa}─────── ❀ ───────${reset}
             getMessage: async () => undefined
         });
         activeMainSocket = sock;
-
-        if (usarCodigo && !state.creds.registered) {
-            if (!pendingPairingPhone) {
-                console.log(`\n${rosa}Por favor, Ingrese el número de WhatsApp.${reset}`);
-                console.log(`${lila}Ejemplo: +50378666265 (incluye el código de país)${reset}\n`);
-
-                let input = '';
-                do {
-                    input = await askQuestion(`${rosa}---> ${reset}`);
-                    pendingPairingPhone = normalizePhone(input);
-                    if (!/^\d{8,15}$/.test(pendingPairingPhone)) {
-                        console.log(`${rojo}Ingresa un número válido con código de país, solo dígitos.${reset}`);
-                    }
-                } while (!/^\d{8,15}$/.test(pendingPairingPhone));
-            }
-        }
 
         sock.ev.on('creds.update', async () => {
             try {
@@ -308,6 +322,17 @@ ${rosa}─────── ❀ ───────${reset}
 
                     cleanupMainSocket(sock);
 
+                    if (statusCode === 405 && pendingLoginMethod === 'code') {
+                        console.error(
+                            `${rojo}[ VINCULACIÓN ] WhatsApp rechazó la conexión por código (405). ` +
+                            `Se detienen los reintentos para evitar generar códigos inválidos. ` +
+                            `Vuelve a iniciar y elige QR, o actualiza Baileys si el problema continúa.${reset}`
+                        );
+                        pendingPairingPhone = '';
+                        pendingLoginMethod = undefined;
+                        return;
+                    }
+
                     if (statusCode === 515 || isStreamError) {
                         console.log(
                             `${lila}[ RECONNECT ] Reiniciando socket por actualización de sesión...${reset}`
@@ -324,7 +349,9 @@ ${rosa}─────── ❀ ───────${reset}
                         console.log(
                             `${lila}[ CONEXION ] Desconectado (Status ${statusCode}). Reintentando...${reset}`
                         );
-                        scheduleMainReconnect(3000);
+                        scheduleMainReconnect(
+                            pendingLoginMethod === 'code' && statusCode === 428 ? 15000 : 3000
+                        );
                     }
                 }
             } catch (err) {
