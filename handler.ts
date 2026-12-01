@@ -27,6 +27,8 @@ const metaTtlMs = 300000;
 const processedIdsSet = new Set<string>();
 const processedIdsQueue: string[] = [];
 const socketIds = new WeakMap<object, number>();
+const observedMessageSockets = new WeakSet<object>();
+const observedCommandSockets = new WeakSet<object>();
 let nextSocketId = 0;
 const groupMetaCache = new LRUCache<string, { metadata: any; ts: number }>({ max: 500, ttl: metaTtlMs });
 const groupMetaFailures = new Map<string, number>();
@@ -475,6 +477,10 @@ export function handler(sock: WASocket) {
     });
 
     on('messages.upsert', async ({ messages, type }) => {
+        if (!observedMessageSockets.has(sock)) {
+            observedMessageSockets.add(sock);
+            console.info(`[BOT PIPELINE] Primer evento de mensajes recibido (tipo: ${type}, cantidad: ${messages?.length || 0}).`);
+        }
         if (type !== 'notify' || !Array.isArray(messages)) return;
         for (const rawMsg of messages) {
             try {
@@ -570,6 +576,10 @@ export function handler(sock: WASocket) {
                 const { cleanCmd, usedPrefix } = parsed;
                 const runFn: any = commandMap.get(cleanCmd) || commandMap.get(`${usedPrefix}${cleanCmd}`);
                 if (!runFn) continue;
+                if (!observedCommandSockets.has(sock)) {
+                    observedCommandSockets.add(sock);
+                    console.info(`[BOT PIPELINE] Primer comando reconocido (${msg.isGroup ? 'grupo' : 'privado'}).`);
+                }
 
                 if (msg.isGroup && cleanCmd !== 'bot') {
                     let muted = false;
