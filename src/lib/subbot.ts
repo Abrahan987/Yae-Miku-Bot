@@ -37,6 +37,12 @@ const pendingBots = new Map<string, any>();
 const connectionTimers = new Map<string, NodeJS.Timeout>();
 const pairingCodeRequests = new WeakSet<object>();
 
+function canNotifyMain(mainSocket: any, mainChat: string): boolean {
+    return typeof mainChat === 'string' &&
+        mainChat.trim().length > 0 &&
+        typeof mainSocket?.sendMessage === 'function';
+}
+
 function clearTimer(timers: Map<string, NodeJS.Timeout>, phone: string): void {
     const timer = timers.get(phone);
     if (!timer) return;
@@ -99,7 +105,7 @@ async function sendSubBotPairingCode(
     mainMsg: any,
     ensureCurrent: () => boolean
 ): Promise<void> {
-    if (!ensureCurrent() || !sock.ws?.isOpen) return;
+    if (!ensureCurrent() || !sock.ws?.isOpen || !canNotifyMain(mainSocket, mainChat)) return;
     if (pairingCodeRequests.has(sock)) return;
     pairingCodeRequests.add(sock);
 
@@ -172,6 +178,7 @@ export async function startSubBot(config: SubBotConfig): Promise<void> {
         if (!ensureCurrent()) return;
         console.error(`[SUBBOT ${phone} CONNECTION ERROR]`, error);
         stopSession(phone, token);
+        if (!canNotifyMain(mainSocket, mainChat)) return;
         mainSocket.sendMessage(
             mainChat,
             { text: '⚠️ La conexión del sub-bot falló. Ejecuta el comando de vinculación nuevamente.' },
@@ -217,24 +224,28 @@ export async function startSubBot(config: SubBotConfig): Promise<void> {
             if (qr && isCode && !state.creds.registered) {
                 void sendSubBotPairingCode(sock, phone, mainSocket, mainChat, mainMsg, ensureCurrent);
             } else if (qr && !isCode) {
-                try {
-                    const buffer = await qrcode.toBuffer(qr, { scale: 8 });
-                    const qrMsg = await mainSocket.sendMessage(
-                        mainChat,
-                        {
-                            image: buffer,
-                            caption:
-                                `🪷 *𝗦𝗨𝗕-𝗕𝗢𝗧 • 𝗤𝗥*\n` +
-                                `─────── ❀ ───────\n\n` +
-                                `🍓 Escanea este QR desde *Dispositivos vinculados*\n` +
-                                `⏳ Expira en 1 minuto`
-                        },
-                        { quoted: mainMsg }
-                    );
-                    sentKeys.push(qrMsg?.key);
-                    deleteLater(mainSocket, mainChat, qrMsg?.key, 45000);
-                } catch (e) {
-                    console.error('[SUBBOT QR ERROR]', e);
+                if (!canNotifyMain(mainSocket, mainChat)) {
+                    console.warn(`[SUBBOT ${phone} QR] No hay un chat de origen para entregar el código QR.`);
+                } else {
+                    try {
+                        const buffer = await qrcode.toBuffer(qr, { scale: 8 });
+                        const qrMsg = await mainSocket.sendMessage(
+                            mainChat,
+                            {
+                                image: buffer,
+                                caption:
+                                    `🪷 *𝗦𝗨𝗕-𝗕𝗢𝗧 • 𝗤𝗥*\n` +
+                                    `─────── ❀ ───────\n\n` +
+                                    `🍓 Escanea este QR desde *Dispositivos vinculados*\n` +
+                                    `⏳ Expira en 1 minuto`
+                            },
+                            { quoted: mainMsg }
+                        );
+                        sentKeys.push(qrMsg?.key);
+                        deleteLater(mainSocket, mainChat, qrMsg?.key, 45000);
+                    } catch (e) {
+                        console.error('[SUBBOT QR ERROR]', e);
+                    }
                 }
             }
 
@@ -254,16 +265,18 @@ export async function startSubBot(config: SubBotConfig): Promise<void> {
                     console.error(`[SUBBOT CONFIG ERROR]`, error);
                 }
 
-                mainSocket.sendMessage(
-                    mainChat,
-                    {
-                        text:
-                            `✅ *SUB-BOT CONECTADO*\n\n` +
-                            `🪷 Número: *${cleanJid(sock.user?.id)}*\n` +
-                            `📌 Ya quedó vinculado.`
-                    },
-                    { quoted: mainMsg }
-                ).catch(() => {});
+                if (canNotifyMain(mainSocket, mainChat)) {
+                    mainSocket.sendMessage(
+                        mainChat,
+                        {
+                            text:
+                                `✅ *SUB-BOT CONECTADO*\n\n` +
+                                `🪷 Número: *${cleanJid(sock.user?.id)}*\n` +
+                                `📌 Ya quedó vinculado.`
+                        },
+                        { quoted: mainMsg }
+                    ).catch(() => {});
+                }
             }
 
             if (connection === 'close') {
@@ -309,11 +322,13 @@ export async function startSubBot(config: SubBotConfig): Promise<void> {
 
         const timeout = setTimeout(() => {
             if (!ensureCurrent() || activeBots.has(phone)) return;
-            mainSocket.sendMessage(
-                mainChat,
-                { text: '⌛ Se agotó el tiempo para vincular el sub-bot. Vuelve a ejecutar el comando.' },
-                { quoted: mainMsg }
-            ).catch(() => {});
+            if (canNotifyMain(mainSocket, mainChat)) {
+                mainSocket.sendMessage(
+                    mainChat,
+                    { text: '⌛ Se agotó el tiempo para vincular el sub-bot. Vuelve a ejecutar el comando.' },
+                    { quoted: mainMsg }
+                ).catch(() => {});
+            }
             stopSession(phone, token);
         }, 120000);
         connectionTimers.set(phone, timeout);
