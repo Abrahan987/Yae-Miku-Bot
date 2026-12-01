@@ -9,6 +9,7 @@ const mediaSendStorage = new AsyncLocalStorage<boolean>();
 const mediaSendQueue = new PQueue({ concurrency: 1 });
 const MAX_QUEUED_MEDIA_SENDS = 12;
 let mainSocket: any = null;
+const activeBotSockets = new Set<any>();
 
 export function configureTemporaryStorage(): string {
     const directory = path.join(process.cwd(), '.yae-tmp');
@@ -64,6 +65,15 @@ export function setMainSocket(sock: any): void {
 
 export function getMainSocket(): any {
     return mainSocket;
+}
+
+export function trackBotConnection(sock: any, connection: string | undefined): void {
+    if (connection === 'open') activeBotSockets.add(sock);
+    if (connection === 'close') activeBotSockets.delete(sock);
+}
+
+export function getActiveBotSockets(): any[] {
+    return [...activeBotSockets].filter((sock) => sock?.ws?.isOpen !== false && sock?.user?.id);
 }
 
 export function runWithBot<T>(sock: any, fn: () => T): T {

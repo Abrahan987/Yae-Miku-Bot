@@ -4,7 +4,7 @@ import { resolveTarget } from '../lib/participants.ts';
 
 export const command = ['setprimary'];
 export const category = 'admin';
-export const description = 'Establece un bot como primario del grupo.';
+export const description = 'Establece un bot como primario; si pierde su sesión, el siguiente bot activo que reciba actividad en el grupo toma el relevo.';
 export const admin = true;
 export const botAdmin = false;
 
@@ -90,7 +90,8 @@ export default async function (sock: any, msg: any, extra: any) {
                 text:
                     `✅ *BOT PRIMARIO*\n\n` +
                     `🪷 @${botNumber} ahora es el bot primario de este grupo.\n` +
-                    `📌 Solo él responderá a los comandos aquí.`,
+                    `📌 Solo él responderá a los comandos aquí.\n` +
+                    `🔁 Si pierde su sesión, el siguiente bot activo que reciba actividad en el grupo tomará el relevo.`,
                 mentions: [`${botNumber}@s.whatsapp.net`]
             },
             { quoted: msg }
