@@ -1,5 +1,5 @@
 
-import { isJidGroup } from '@whiskeysockets/baileys';
+import { isJidGroup } from 'baileys';
 import { sendInteractiveList } from '../lib/interactive.ts';
 
 import { randomInt, randomUUID } from 'node:crypto';

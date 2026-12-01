@@ -4,7 +4,7 @@ import {
     type BinaryNode,
     isJidGroup,
     generateWAMessageFromContent
-} from '@whiskeysockets/baileys';
+} from 'baileys';
 
 import { randomInt, randomUUID } from 'node:crypto';
 import { db, getUser } from '#db';

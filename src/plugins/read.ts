@@ -1,4 +1,4 @@
-import { downloadContentFromMessage, extractMessageContent } from '@whiskeysockets/baileys';
+import { downloadContentFromMessage, extractMessageContent } from 'baileys';
 
 export const command = ['readviewonce', 'read', 'readvo'];
 export const category = 'utils';

@@ -8,7 +8,7 @@ import {
     generateWAMessageContent,
     prepareWAMessageMedia,
     proto
-} from '@whiskeysockets/baileys';
+} from 'baileys';
 import { fileTypeFromBuffer } from 'file-type';
 import webp from 'node-webpmux';
 

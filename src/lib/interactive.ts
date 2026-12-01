@@ -3,7 +3,7 @@ import {
     generateWAMessageFromContent,
     type WASocket,
     type WAMessage
-} from '@whiskeysockets/baileys';
+} from 'baileys';
 
 type Row = {
     title: string;

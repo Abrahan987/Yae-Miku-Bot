@@ -6,7 +6,7 @@ import {
     getContentType,
     jidDecode,
     downloadContentFromMessage
-} from '@whiskeysockets/baileys';
+} from 'baileys';
 
 const sessionDirs = (): string[] => {
     const dirs = [path.join(process.cwd(), 'sessions')];

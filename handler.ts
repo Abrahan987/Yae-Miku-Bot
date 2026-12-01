@@ -1,5 +1,5 @@
 import './config.ts';
-import type { WASocket } from '@whiskeysockets/baileys';
+import type { WASocket } from 'baileys';
 import { serialize, UserJid, decodeJid, rememberParticipants, learnLid } from '#simple';
 import { getUser, getGroup, updateUser, incrementCommandCount, incrementMessageCount, getSetting, isGroupUserMuted, getGroupRestriction } from '#db';
 import { commandMap, pluginData } from '#loader';

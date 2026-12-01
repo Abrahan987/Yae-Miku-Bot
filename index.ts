@@ -6,7 +6,7 @@ import makeWASocket, {
     fetchLatestWaWebVersion,
     makeCacheableSignalKeyStore,
     Browsers
-} from '@whiskeysockets/baileys';
+} from 'baileys';
 import P from 'pino';
 import { Boom } from '@hapi/boom';
 import path, { dirname } from 'path';

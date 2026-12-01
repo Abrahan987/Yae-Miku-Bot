@@ -18,9 +18,9 @@
   },
   "dependencies": {
     "@hapi/boom": "^10.0.1",
-    "@whiskeysockets/baileys": "7.0.0-rc14",
     "axios": "^1.7.9",
     "axios-cookiejar-support": "^6.0.5",
+    "baileys": "git+https://github.com/this-xys/baileys.git#2d48eb16101883ec9e118de056e2c568913bcc11",
     "chalk": "^5.4.1",
     "cheerio": "^1.0.0",
     "express": "^4.21.2",
@@ -34,6 +34,7 @@
     "pino": "^9.6.0",
     "pino-pretty": "^13.0.0",
     "qrcode": "^1.5.4",
+    "sharp": "^0.35.6",
     "tough-cookie": "^6.0.0",
     "tsx": "^4.20.6",
     "yt-search": "^2.12.1"

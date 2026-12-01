@@ -8,7 +8,7 @@ import makeWASocket, {
     makeCacheableSignalKeyStore,
     DisconnectReason,
     Browsers
-} from '@whiskeysockets/baileys';
+} from 'baileys';
 import qrcode from 'qrcode';
 import { handler } from '#handler';
 import { commandMap } from '#loader';

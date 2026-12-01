@@ -5,7 +5,7 @@ import {
     getDevice,
     generateWAMessageFromContent,
     prepareWAMessageMedia
-} from '@whiskeysockets/baileys';
+} from 'baileys';
 
 import {
     resolveBotName,
