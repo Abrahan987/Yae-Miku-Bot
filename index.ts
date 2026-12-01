@@ -30,6 +30,7 @@ let mainReconnectTimer: NodeJS.Timeout | undefined;
 let activeMainSocket: any;
 let pendingPairingPhone = '';
 let pendingLoginMethod: 'qr' | 'code' | undefined;
+let forceQrReauthentication = false;
 const pairingCodeRequests = new WeakSet<object>();
 
 const methodCodeQR = process.argv.includes('--qr');
@@ -168,7 +169,10 @@ async function startBot() {
         const firstLoginAttempt = !pendingLoginMethod;
 
         if (!state.creds.registered) {
-            if (methodCodeQR) {
+            if (forceQrReauthentication) {
+                opcion = '1';
+                pendingLoginMethod = 'qr';
+            } else if (methodCodeQR) {
                 opcion = '1';
                 pendingLoginMethod = 'qr';
             } else if (methodCode) {
@@ -303,6 +307,7 @@ ${rosa}─────── ❀ ───────${reset}
                 if (connection === 'open') {
                     pendingPairingPhone = '';
                     pendingLoginMethod = undefined;
+                    forceQrReauthentication = false;
                     const userName = sock.user?.name || 'desconocido';
 
                     console.log(
@@ -361,8 +366,12 @@ ${rosa}─────── ❀ ───────${reset}
 
                     } else if (statusCode === DisconnectReason.loggedOut) {
                         console.log(
-                            `${rosa}[ SESSION ] Sesión cerrada desde el teléfono. Limpiando...${reset}`
+                            `${rosa}[ SESSION ] WhatsApp invalidó o cerró la sesión. ` +
+                            `Se borrarán las credenciales locales y se mostrará un QR para volver a vincular.${reset}`
                         );
+                        pendingPairingPhone = '';
+                        pendingLoginMethod = 'qr';
+                        forceQrReauthentication = true;
                         scheduleMainReconnect(2000, true);
 
                     } else {
