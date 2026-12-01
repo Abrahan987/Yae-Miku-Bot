@@ -322,11 +322,15 @@ ${rosa}─────── ❀ ───────${reset}
 
                     cleanupMainSocket(sock);
 
-                    if (statusCode === 405 && pendingLoginMethod === 'code') {
+                    if (statusCode === 405) {
+                        const disconnectReason = String(
+                            lastDisconnect?.error?.message || 'sin detalle adicional'
+                        ).replace(/[\r\n]/g, ' ').slice(0, 300);
                         console.error(
-                            `${rojo}[ VINCULACIÓN ] WhatsApp rechazó la conexión por código (405). ` +
-                            `Se detienen los reintentos para evitar generar códigos inválidos. ` +
-                            `Vuelve a iniciar y elige QR, o actualiza Baileys si el problema continúa.${reset}`
+                            `${rojo}[ CONEXIÓN ] Se detuvo la reconexión automática: el servidor rechazó ` +
+                            `el WebSocket con HTTP 405. Detalle: ${disconnectReason}. ` +
+                            `No es un problema del QR; revisa si el hosting o proxy permite ` +
+                            `WebSocket hacia web.whatsapp.com.${reset}`
                         );
                         pendingPairingPhone = '';
                         pendingLoginMethod = undefined;
