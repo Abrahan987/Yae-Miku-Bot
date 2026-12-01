@@ -29,6 +29,7 @@ const processedIdsQueue: string[] = [];
 const socketIds = new WeakMap<object, number>();
 const observedMessageTypes = new WeakMap<object, Set<string>>();
 const observedCommandSockets = new WeakSet<object>();
+const reportedSuppressions = new WeakMap<object, Set<string>>();
 let nextSocketId = 0;
 const groupMetaCache = new LRUCache<string, { metadata: any; ts: number }>({ max: 500, ttl: metaTtlMs });
 const groupMetaFailures = new Map<string, number>();
@@ -41,6 +42,17 @@ function socketId(sock: object): number {
         socketIds.set(sock, id);
     }
     return id;
+}
+
+function reportSuppression(sock: object, reason: string): void {
+    let reported = reportedSuppressions.get(sock);
+    if (!reported) {
+        reported = new Set<string>();
+        reportedSuppressions.set(sock, reported);
+    }
+    if (reported.has(reason)) return;
+    reported.add(reason);
+    console.warn(`[BOT PIPELINE] Mensajes descartados por: ${reason} (${(sock as any).subbotPhone ? 'subbot' : 'principal'}).`);
 }
 
 export function invalidateGroupCache(chatId: string): void {
@@ -401,6 +413,10 @@ export function handler(sock: WASocket) {
         }
 
         const metadata = await getGroupMetadata(sock, chatId);
+        if (!metadata) {
+            reportSuppression(sock, 'no se pudo verificar el bot primario; se permite procesar para evitar silencio');
+            return '';
+        }
         if (metadata && !isBotInGroup(primarySocket, metadata.participants || [])) {
             handoffPrimaryIfNotInGroup(chatId, primary, sock);
             primary = getPrimary(chatId);
@@ -494,7 +510,10 @@ export function handler(sock: WASocket) {
                 if (!msgId || !rawMsg.message || !jid || jid === 'status@broadcast' || jid.endsWith('@broadcast')) continue;
                 if (jid.endsWith('@g.us')) {
                     const primary = await resolveGroupPrimary(jid);
-                    if (primary && !isPrimaryBot(sock, primary)) continue;
+                    if (primary && !isPrimaryBot(sock, primary)) {
+                        reportSuppression(sock, 'este grupo está asignado a otra instancia primaria');
+                        continue;
+                    }
                 }
                 if (isDuplicate(`${socketId(sock)}:${msgId}`)) continue;
 
@@ -527,7 +546,10 @@ export function handler(sock: WASocket) {
 
                 if (!msg.isGroup && isPrivateModeEnabled(sock)) {
                     const parsed = extractCommandInfo(text);
-                    if (!parsed || parsed.cleanCmd !== 'code') continue;
+                    if (!parsed || parsed.cleanCmd !== 'code') {
+                        reportSuppression(sock, 'modo privado activado; solo se permite .code en privado');
+                        continue;
+                    }
                 }
 
                 if (msg.isGroup && text.toLowerCase() === 'aceptar') {
@@ -549,7 +571,10 @@ export function handler(sock: WASocket) {
                         restrictionCheckFailed = true;
                         console.error('[GROUP RESTRICTION CHECK]:', error);
                     }
-                    if (restrictionCheckFailed) continue;
+                    if (restrictionCheckFailed) {
+                        reportSuppression(sock, 'falló la consulta de restricción del grupo');
+                        continue;
+                    }
                     if (restriction) {
                         const ownerManagementCommand = parsed?.cleanCmd === 'gpgus' &&
                             isOwnerPerm(sock, msg, rawMsg);
@@ -580,7 +605,10 @@ export function handler(sock: WASocket) {
                 if (!parsed) continue;
                 const { cleanCmd, usedPrefix } = parsed;
                 const runFn: any = commandMap.get(cleanCmd) || commandMap.get(`${usedPrefix}${cleanCmd}`);
-                if (!runFn) continue;
+                if (!runFn) {
+                    reportSuppression(sock, 'el texto recibido no coincide con ningún comando cargado');
+                    continue;
+                }
                 if (!observedCommandSockets.has(sock)) {
                     observedCommandSockets.add(sock);
                     console.info(`[BOT PIPELINE] Primer comando reconocido (${msg.isGroup ? 'grupo' : 'privado'}).`);
@@ -589,7 +617,10 @@ export function handler(sock: WASocket) {
                 if (msg.isGroup && cleanCmd !== 'bot') {
                     let muted = false;
                     try { muted = isBotMuted(sock, msg.from); } catch {}
-                    if (muted) continue;
+                    if (muted) {
+                        reportSuppression(sock, 'instancia silenciada en este grupo');
+                        continue;
+                    }
                 }
 
                 let start = usedPrefix.length;
@@ -656,7 +687,10 @@ export function handler(sock: WASocket) {
                 const owner = isOwnerPerm(sock, msg, rawMsg);
 
                 if (msg.isGroup && !owner && !isAdmin && !hasCommandLevelAuthorization) {
-                    if (adminOnly) continue;
+                    if (adminOnly) {
+                        reportSuppression(sock, 'modo solo administradores activado en este grupo');
+                        continue;
+                    }
                 }
 
                 if (reqOwner && !owner) {
