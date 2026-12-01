@@ -1,5 +1,5 @@
 import { db } from './database.ts';
-import { getActiveBotSockets } from './botcontext.ts';
+import { getActiveBotSocket, getActiveBotSockets } from './botcontext.ts';
 import type { StatementSync } from 'node:sqlite';
 
 let primarySelect: StatementSync | undefined;
@@ -36,18 +36,52 @@ function socketNumbers(sock: any): Set<string> {
     );
 }
 
+export function findActivePrimarySocket(botNumber: string): any | undefined {
+    return getActiveBotSocket(botNumber);
+}
+
 export function handoffPrimaryIfInactive(groupJid: string, nextBot: any): string {
     const currentPrimary = getPrimary(groupJid);
     if (!currentPrimary) return '';
 
-    const primaryNumber = normalizeBotNumber(currentPrimary);
-    const activePrimary = getActiveBotSockets().some((sock) => socketNumbers(sock).has(primaryNumber));
-    if (activePrimary) return '';
+    if (getActiveBotSocket(currentPrimary)) return '';
 
     const nextNumber = normalizeBotNumber(nextBot?.user?.id || nextBot?.subbotPhone);
     if (!nextNumber || !getActiveBotSockets().includes(nextBot)) return '';
 
     setPrimary(groupJid, nextNumber);
     console.log(`[PRIMARY HANDOFF] ${groupJid}: ${currentPrimary} -> ${nextNumber}`);
+    return nextNumber;
+}
+
+export function isBotInGroup(sock: any, participants: any[]): boolean {
+    const botIds = socketNumbers(sock);
+    if (!botIds.size) return false;
+    return (participants || []).some((participant) =>
+        [participant?.id, participant?.lid, participant?.phoneNumber]
+            .map(normalizeBotNumber)
+            .filter(Boolean)
+            .some((id) => botIds.has(id))
+    );
+}
+
+export function handoffPrimaryIfNotInGroup(
+    groupJid: string,
+    expectedPrimary: string,
+    nextBot: any
+): string {
+    if (getPrimary(groupJid) !== expectedPrimary) return '';
+
+    const nextNumber = normalizeBotNumber(nextBot?.user?.id || nextBot?.subbotPhone);
+    if (!nextNumber || !getActiveBotSockets().includes(nextBot)) return '';
+
+    const result = db.prepare(`
+        UPDATE group_primary
+        SET botNumber = ?
+        WHERE groupJid = ? AND botNumber = ?
+    `).run(nextNumber, groupJid, expectedPrimary);
+    if (!result.changes) return '';
+
+    console.log(`[PRIMARY HANDOFF] ${groupJid}: ${expectedPrimary} -> ${nextNumber} (primary absent from group)`);
     return nextNumber;
 }

@@ -3,7 +3,13 @@ import type { WASocket } from '@whiskeysockets/baileys';
 import { serialize, UserJid, decodeJid, rememberParticipants, learnLid } from '#simple';
 import { getUser, getGroup, updateUser, incrementCommandCount, incrementMessageCount, getSetting, isGroupUserMuted, getGroupRestriction } from '#db';
 import { commandMap, pluginData } from '#loader';
-import { getPrimary, handoffPrimaryIfInactive } from './src/lib/primary.ts';
+import {
+    getPrimary,
+    findActivePrimarySocket,
+    handoffPrimaryIfInactive,
+    handoffPrimaryIfNotInGroup,
+    isBotInGroup
+} from './src/lib/primary.ts';
 import { isAntilinkEnabled, containsLink, containsWhatsappLink } from './src/lib/antilink.ts';
 import { getWelcomeConfig, sendWelcome, type WelcomeKind } from './src/lib/welcome.ts';
 import { handleGachaAccept, touchUser } from './src/lib/gacha.ts';
@@ -375,11 +381,30 @@ async function learnSenderIdentity(sock: any, rawMsg: any): Promise<void> {
 
 export function handler(sock: WASocket) {
     installMediaSendLimit(sock);
+    if ((sock as any).ws?.isOpen) trackBotConnection(sock, 'open');
     if (!(sock as any).subbotPhone) setMainSocket(sock);
     const on = (name: string, fn: (...args: any[]) => any) =>
         (sock.ev as any).on(name, (...args: any[]) => runWithBot(sock, () => fn(...args)));
 
     on('connection.update', ({ connection }: any) => trackBotConnection(sock, connection));
+
+    async function resolveGroupPrimary(chatId: string): Promise<string> {
+        let primary = getPrimary(chatId);
+        if (!primary || isPrimaryBot(sock, primary)) return primary;
+
+        const primarySocket = findActivePrimarySocket(primary);
+        if (!primarySocket) {
+            handoffPrimaryIfInactive(chatId, sock);
+            return getPrimary(chatId);
+        }
+
+        const metadata = await getGroupMetadata(sock, chatId);
+        if (metadata && !isBotInGroup(primarySocket, metadata.participants || [])) {
+            handoffPrimaryIfNotInGroup(chatId, primary, sock);
+            primary = getPrimary(chatId);
+        }
+        return primary;
+    }
 
     on('group-participants.update', async (update: any) => {
         try {
@@ -390,11 +415,7 @@ export function handler(sock: WASocket) {
             invalidateGroupCache(chatId);
             if (action !== 'add' && action !== 'remove') return;
 
-            let primary = getPrimary(chatId);
-            if (primary && !isPrimaryBot(sock, primary)) {
-                handoffPrimaryIfInactive(chatId, sock);
-                primary = getPrimary(chatId);
-            }
+            const primary = await resolveGroupPrimary(chatId);
             if (primary && !isPrimaryBot(sock, primary)) return;
 
             const kind: WelcomeKind = action === 'add' ? 'welcome' : 'goodbye';
@@ -461,11 +482,7 @@ export function handler(sock: WASocket) {
                 const jid = rawMsg?.key?.remoteJid || '';
                 if (!msgId || !rawMsg.message || !jid || jid === 'status@broadcast' || jid.endsWith('@broadcast')) continue;
                 if (jid.endsWith('@g.us')) {
-                    let primary = getPrimary(jid);
-                    if (primary && !isPrimaryBot(sock, primary)) {
-                        handoffPrimaryIfInactive(jid, sock);
-                        primary = getPrimary(jid);
-                    }
+                    const primary = await resolveGroupPrimary(jid);
                     if (primary && !isPrimaryBot(sock, primary)) continue;
                 }
                 if (isDuplicate(`${socketId(sock)}:${msgId}`)) continue;

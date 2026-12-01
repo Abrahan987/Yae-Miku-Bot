@@ -76,6 +76,19 @@ export function getActiveBotSockets(): any[] {
     return [...activeBotSockets].filter((sock) => sock?.ws?.isOpen !== false && sock?.user?.id);
 }
 
+export function getActiveBotSocket(botNumber: string): any | undefined {
+    const normalize = (value: unknown) => {
+        let number = String(value || '').split('@')[0].split(':')[0].replace(/\D/g, '');
+        if (number.startsWith('521')) number = `52${number.slice(3)}`;
+        return number;
+    };
+    const target = normalize(botNumber);
+    if (!target) return undefined;
+    return getActiveBotSockets().find((sock) =>
+        [sock?.user?.id, sock?.user?.lid, sock?.subbotPhone].some((id) => normalize(id) === target)
+    );
+}
+
 export function runWithBot<T>(sock: any, fn: () => T): T {
     return storage.run(sock, fn);
 }
