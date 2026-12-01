@@ -27,6 +27,8 @@ configureTemporaryStorage();
 const sDir = path.join(__dirname, 'sessions');
 let mainReconnectTimer: NodeJS.Timeout | undefined;
 let activeMainSocket: any;
+let pendingPairingPhone = '';
+let pendingLoginMethod: 'qr' | 'code' | undefined;
 
 const methodCodeQR = process.argv.includes('--qr');
 const methodCode = process.argv.includes('--code');
@@ -106,6 +108,24 @@ function cleanupMainSocket(sock: any) {
     try { sock.ws?.close(); } catch {}
 }
 
+async function requestMainPairingCode(sock: any, phone: string): Promise<void> {
+    try {
+        await sock.waitForSocketOpen();
+        if (activeMainSocket !== sock) return;
+
+        let code = await sock.requestPairingCode(phone);
+        code = code?.match(/.{1,4}/g)?.join('-') || code;
+        console.log(`🪷 𝗧𝘂 𝗰𝗼́𝗱𝗶𝗴𝗼 𝗲𝘀: ${rosaLila}${subrayado}${code}${reset}`);
+    } catch (error) {
+        console.error(
+            `${rojo}[ ERROR ] Falla al generar código de vinculación:${reset}`,
+            error
+        );
+        cleanupMainSocket(sock);
+        scheduleMainReconnect(2000);
+    }
+}
+
 async function startBot() {
     try {
         if (mainReconnectTimer) {
@@ -125,13 +145,19 @@ async function startBot() {
 
         let opcion = '';
         let usarCodigo = false;
+        const firstLoginAttempt = !pendingLoginMethod;
 
         if (!state.creds.registered) {
             if (methodCodeQR) {
                 opcion = '1';
+                pendingLoginMethod = 'qr';
             } else if (methodCode) {
                 opcion = '2';
                 usarCodigo = true;
+                pendingLoginMethod = 'code';
+            } else if (pendingLoginMethod) {
+                usarCodigo = pendingLoginMethod === 'code';
+                opcion = usarCodigo ? '2' : '1';
             } else {
                 console.log(`
 ${rosa}🍓 𝗪𝗛𝗔𝗧𝗦𝗔𝗣𝗣 𝗟𝗢𝗚𝗜𝗡${reset}
@@ -147,9 +173,10 @@ ${rosa}─────── ❀ ───────${reset}
 
                 opcion = await askQuestion(`${rosa}---> ${reset}`);
                 usarCodigo = opcion === '2';
+                pendingLoginMethod = usarCodigo ? 'code' : 'qr';
             }
 
-            limpiarSesion();
+            if (firstLoginAttempt) limpiarSesion();
 
             fs.mkdirSync(sDir, {
                 recursive: true
@@ -199,33 +226,19 @@ ${rosa}─────── ❀ ───────${reset}
         activeMainSocket = sock;
 
         if (usarCodigo && !state.creds.registered) {
-            console.log(`\n${rosa}Por favor, Ingrese el número de WhatsApp.${reset}`);
-            console.log(`${lila}Ejemplo: +5732376496xx${reset}\n`);
+            if (!pendingPairingPhone) {
+                console.log(`\n${rosa}Por favor, Ingrese el número de WhatsApp.${reset}`);
+                console.log(`${lila}Ejemplo: +50378666265 (incluye el código de país)${reset}\n`);
 
-            let num = await askQuestion(`${rosa}---> ${reset}`);
-
-            num = normalizePhone(num);
-
-            setTimeout(async () => {
-                try {
-                    let code = await sock.requestPairingCode(num);
-
-                    code = code?.match(/.{1,4}/g)?.join('-') || code;
-
-                    console.log(
-                        `🪷 𝗧𝘂 𝗰𝗼́𝗱𝗶𝗴𝗼 𝗲𝘀: ${rosaLila}${subrayado}${code}${reset}`
-                    );
-                } catch (err) {
-                    console.error(
-                        `${rojo}[ ERROR ] Falla al generar código de vinculación:${reset}`,
-                        err
-                    );
-
-                    limpiarSesion();
-                    cleanupMainSocket(sock);
-                    scheduleMainReconnect(2000);
-                }
-            }, 3000);
+                let input = '';
+                do {
+                    input = await askQuestion(`${rosa}---> ${reset}`);
+                    pendingPairingPhone = normalizePhone(input);
+                    if (!/^\d{8,15}$/.test(pendingPairingPhone)) {
+                        console.log(`${rojo}Ingresa un número válido con código de país, solo dígitos.${reset}`);
+                    }
+                } while (!/^\d{8,15}$/.test(pendingPairingPhone));
+            }
         }
 
         sock.ev.on('creds.update', async () => {
@@ -268,6 +281,8 @@ ${rosa}─────── ❀ ───────${reset}
                 }
 
                 if (connection === 'open') {
+                    pendingPairingPhone = '';
+                    pendingLoginMethod = undefined;
                     const userName = sock.user?.name || 'desconocido';
 
                     console.log(
@@ -322,6 +337,9 @@ ${rosa}─────── ❀ ───────${reset}
 
         try {
             await handler(sock);
+            if (usarCodigo && !state.creds.registered && pendingPairingPhone) {
+                void requestMainPairingCode(sock, pendingPairingPhone);
+            }
         } catch (err) {
             console.error(
                 `\n${rojo}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${reset}`
