@@ -1,3 +1,4 @@
+
 import './config.ts';
 import makeWASocket, {
     useMultiFileAuthState,
@@ -26,11 +27,11 @@ const __dirname = dirname(__filename);
 configureTemporaryStorage();
 
 const sDir = path.join(__dirname, 'sessions');
+
 let mainReconnectTimer: NodeJS.Timeout | undefined;
 let activeMainSocket: any;
 let pendingPairingPhone = '';
 let pendingLoginMethod: 'qr' | 'code' | undefined;
-let forceQrReauthentication = false;
 const pairingCodeRequests = new WeakSet<object>();
 
 const methodCodeQR = process.argv.includes('--qr');
@@ -67,16 +68,6 @@ function normalizePhone(input: any) {
     return s;
 }
 
-const limpiarSesion = () => {
-    if (fs.existsSync(sDir)) {
-        try {
-            fs.rmSync(sDir, { recursive: true, force: true });
-        } catch (err) {
-            console.error(`${rojo}[ ERROR ] No se pudo limpiar la sesión:${reset}`, err);
-        }
-    }
-};
-
 const askQuestion = async (query: string): Promise<string> => {
     const rl = readline.createInterface({
         input: process.stdin,
@@ -91,13 +82,18 @@ const askQuestion = async (query: string): Promise<string> => {
     });
 };
 
-function scheduleMainReconnect(delay: number, clearSession: boolean = false) {
+function scheduleMainReconnect(delay: number) {
     if (mainReconnectTimer) return;
-    if (clearSession) limpiarSesion();
+
     mainReconnectTimer = setTimeout(() => {
         mainReconnectTimer = undefined;
+
         startBot().catch((error) => {
-            console.error(`${rojo}[ ERROR RECONNECT ]${reset}`, error);
+            console.error(
+                `${rojo}[ ERROR RECONNECT ]${reset}`,
+                error
+            );
+
             scheduleMainReconnect(3000);
         });
     }, delay);
@@ -105,14 +101,28 @@ function scheduleMainReconnect(delay: number, clearSession: boolean = false) {
 
 function cleanupMainSocket(sock: any) {
     if (activeMainSocket !== sock) return;
+
     activeMainSocket = undefined;
-    try { sock.ev.removeAllListeners('connection.update'); } catch {}
-    try { sock.ev.removeAllListeners('creds.update'); } catch {}
-    try { sock.ws?.close(); } catch {}
+
+    try {
+        sock.ev.removeAllListeners('connection.update');
+    } catch {}
+
+    try {
+        sock.ev.removeAllListeners('creds.update');
+    } catch {}
+
+    try {
+        sock.ws?.close();
+    } catch {}
 }
 
-async function requestMainPairingCode(sock: any, phone: string): Promise<void> {
+async function requestMainPairingCode(
+    sock: any,
+    phone: string
+): Promise<void> {
     if (pairingCodeRequests.has(sock)) return;
+
     pairingCodeRequests.add(sock);
 
     if (activeMainSocket !== sock || !sock.ws?.isOpen) {
@@ -122,10 +132,18 @@ async function requestMainPairingCode(sock: any, phone: string): Promise<void> {
 
     try {
         const code = await sock.requestPairingCode(phone);
-        if (activeMainSocket !== sock || !sock.ws?.isOpen) return;
-        console.log(`🪷 𝗧𝘂 𝗰𝗼́𝗱𝗶𝗴𝗼 𝗲𝘀 (introdúcelo sin guion): ${rosaLila}${subrayado}${code}${reset}`);
+
+        if (activeMainSocket !== sock || !sock.ws?.isOpen) {
+            return;
+        }
+
+        console.log(
+            `🪷 𝗧𝘂 𝗰𝗼́𝗱𝗶𝗴𝗼 𝗲𝘀 (introdúcelo sin guion): ` +
+            `${rosaLila}${subrayado}${code}${reset}`
+        );
     } catch (error) {
         if (activeMainSocket !== sock) return;
+
         console.error(
             `${rojo}[ ERROR ] Falla al generar código de vinculación:${reset}`,
             error
@@ -139,6 +157,7 @@ async function startBot() {
             clearTimeout(mainReconnectTimer);
             mainReconnectTimer = undefined;
         }
+
         await loadDB();
         await loadPlugins();
         watchPlugins();
@@ -147,32 +166,42 @@ async function startBot() {
             fs.mkdirSync(sDir, { recursive: true });
         }
 
-        let { state, saveCreds } = await useMultiFileAuthState(sDir);
-        const liveWebVersion = await fetchLatestWaWebVersion();
+        let { state, saveCreds } =
+            await useMultiFileAuthState(sDir);
+
+        const liveWebVersion =
+            await fetchLatestWaWebVersion();
+
         let version = liveWebVersion.version;
+
         if (!liveWebVersion.isLatest) {
-            const baileysVersion = await fetchLatestBaileysVersion();
+            const baileysVersion =
+                await fetchLatestBaileysVersion();
+
             version = baileysVersion.version;
+
             const versionError = liveWebVersion.error
                 ? ` Detalle: ${String(liveWebVersion.error)}.`
                 : '';
+
             console.warn(
-                `${lila}[ WHATSAPP VERSION ] No pude obtener la revisión web actual; ` +
-                `usaré la de Baileys (${version.join('.')}).${versionError}${reset}`
+                `${lila}[ WHATSAPP VERSION ] ` +
+                `No pude obtener la revisión web actual; ` +
+                `usaré la de Baileys (${version.join('.')}).` +
+                `${versionError}${reset}`
             );
         } else {
-            console.log(`${lila}[ WHATSAPP VERSION ] Revisión web actual: ${version.join('.')}${reset}`);
+            console.log(
+                `${lila}[ WHATSAPP VERSION ] ` +
+                `Revisión web actual: ${version.join('.')}${reset}`
+            );
         }
 
         let opcion = '';
         let usarCodigo = false;
-        const firstLoginAttempt = !pendingLoginMethod;
 
         if (!state.creds.registered) {
-            if (forceQrReauthentication) {
-                opcion = '1';
-                pendingLoginMethod = 'qr';
-            } else if (methodCodeQR) {
+            if (methodCodeQR) {
                 opcion = '1';
                 pendingLoginMethod = 'qr';
             } else if (methodCode) {
@@ -195,37 +224,59 @@ ${lila}𝟭. 𝗤𝗥
 ${rosa}─────── ❀ ───────${reset}
 `);
 
-                opcion = await askQuestion(`${rosa}---> ${reset}`);
+                opcion = await askQuestion(
+                    `${rosa}---> ${reset}`
+                );
+
                 usarCodigo = opcion === '2';
-                pendingLoginMethod = usarCodigo ? 'code' : 'qr';
+
+                pendingLoginMethod =
+                    usarCodigo ? 'code' : 'qr';
             }
 
-            if (firstLoginAttempt) limpiarSesion();
-
-            fs.mkdirSync(sDir, {
-                recursive: true
-            });
-
-            const reloadedAuth = await useMultiFileAuthState(sDir);
-
-            state = reloadedAuth.state;
-            saveCreds = reloadedAuth.saveCreds;
+            console.log(
+                `${lila}[ SESSION ] Se conservarán las credenciales existentes. ` +
+                `No se realizará limpieza automática.${reset}`
+            );
         }
 
         const esQR = opcion === '1' || methodCodeQR;
 
-        if (usarCodigo && !state.creds.registered && !pendingPairingPhone) {
-            console.log(`\n${rosa}Por favor, Ingrese el número de WhatsApp.${reset}`);
-            console.log(`${lila}Ejemplo: +50378666265 (incluye el código de país)${reset}\n`);
+        if (
+            usarCodigo &&
+            !state.creds.registered &&
+            !pendingPairingPhone
+        ) {
+            console.log(
+                `\n${rosa}Por favor, Ingrese el número de WhatsApp.${reset}`
+            );
+
+            console.log(
+                `${lila}Ejemplo: +50378666265 ` +
+                `(incluye el código de país)${reset}\n`
+            );
 
             let input = '';
+
             do {
-                input = await askQuestion(`${rosa}---> ${reset}`);
-                pendingPairingPhone = normalizePhone(input);
-                if (!/^\d{8,15}$/.test(pendingPairingPhone)) {
-                    console.log(`${rojo}Ingresa un número válido con código de país, solo dígitos.${reset}`);
+                input = await askQuestion(
+                    `${rosa}---> ${reset}`
+                );
+
+                pendingPairingPhone =
+                    normalizePhone(input);
+
+                if (
+                    !/^\d{8,15}$/.test(pendingPairingPhone)
+                ) {
+                    console.log(
+                        `${rojo}Ingresa un número válido ` +
+                        `con código de país, solo dígitos.${reset}`
+                    );
                 }
-            } while (!/^\d{8,15}$/.test(pendingPairingPhone));
+            } while (
+                !/^\d{8,15}$/.test(pendingPairingPhone)
+            );
         }
 
         const sock = makeWASocket({
@@ -261,6 +312,7 @@ ${rosa}─────── ❀ ───────${reset}
 
             getMessage: async () => undefined
         });
+
         activeMainSocket = sock;
 
         sock.ev.on('creds.update', async () => {
@@ -276,20 +328,33 @@ ${rosa}─────── ❀ ───────${reset}
 
         sock.ev.on('connection.update', async (u) => {
             try {
+                if (activeMainSocket !== sock) {
+                    return;
+                }
+
                 const {
                     connection,
                     lastDisconnect,
                     qr
                 } = u;
 
-                if (qr && usarCodigo && !state.creds.registered && pendingPairingPhone) {
-                    void requestMainPairingCode(sock, pendingPairingPhone);
+                if (
+                    qr &&
+                    usarCodigo &&
+                    !state.creds.registered &&
+                    pendingPairingPhone
+                ) {
+                    void requestMainPairingCode(
+                        sock,
+                        pendingPairingPhone
+                    );
                 } else if (qr && esQR) {
                     try {
-                        const qrTerminal = await qrcode.toString(qr, {
-                            type: 'terminal',
-                            small: true
-                        });
+                        const qrTerminal =
+                            await qrcode.toString(qr, {
+                                type: 'terminal',
+                                small: true
+                            });
 
                         console.log(
                             `\n${rosa}[ QR ] ESCANEA EL SIGUIENTE CÓDIGO QR:${reset}\n`
@@ -307,8 +372,9 @@ ${rosa}─────── ❀ ───────${reset}
                 if (connection === 'open') {
                     pendingPairingPhone = '';
                     pendingLoginMethod = undefined;
-                    forceQrReauthentication = false;
-                    const userName = sock.user?.name || 'desconocido';
+
+                    const userName =
+                        sock.user?.name || 'desconocido';
 
                     console.log(
                         `\n${lila}✿ Conectado con éxito al (${userName}) ✰${reset}\n`
@@ -320,69 +386,121 @@ ${rosa}─────── ❀ ───────${reset}
                             err
                         );
                     });
+
+                    return;
                 }
 
-                if (connection === 'close') {
-                    const statusCode =
-                        new Boom(lastDisconnect?.error)?.output?.statusCode;
+                if (connection !== 'close') {
+                    return;
+                }
 
-                    const isStreamError =
-                        lastDisconnect?.error?.message?.includes(
-                            'Stream Errored'
-                        );
+                const statusCode =
+                    new Boom(
+                        lastDisconnect?.error
+                    ).output.statusCode;
 
-                    cleanupMainSocket(sock);
+                const errorMessage = String(
+                    lastDisconnect?.error?.message ||
+                    'Sin detalle'
+                );
 
-                    if (pendingLoginMethod === 'code' && !state.creds.registered) {
-                        state.creds.me = undefined;
-                        state.creds.pairingCode = undefined;
-                        try {
-                            await saveCreds();
-                        } catch (error) {
-                            console.error(`${rojo}[ ERROR ] No se pudo limpiar el estado de vinculación:${reset}`, error);
-                        }
+                console.log(
+                    `${lila}[ SESSION DEBUG ]${reset}`,
+                    {
+                        statusCode,
+                        errorName:
+                            lastDisconnect?.error?.name,
+                        message: errorMessage.slice(0, 300),
+                        registered:
+                            state.creds.registered,
+                        socketAbierto:
+                            Boolean(sock.ws?.isOpen)
                     }
+                );
 
-                    if (statusCode === 405) {
-                        const disconnectReason = String(
-                            lastDisconnect?.error?.message || 'sin detalle adicional'
-                        ).replace(/[\r\n]/g, ' ').slice(0, 300);
+                cleanupMainSocket(sock);
+
+                if (
+                    pendingLoginMethod === 'code' &&
+                    !state.creds.registered
+                ) {
+                    state.creds.me = undefined;
+                    state.creds.pairingCode = undefined;
+
+                    try {
+                        await saveCreds();
+                    } catch (error) {
                         console.error(
-                            `${rojo}[ CONEXIÓN ] WhatsApp rechazó el inicio de sesión (405). ` +
-                            `La reconexión se detuvo para evitar un bucle. Detalle: ${disconnectReason}. ` +
-                            `Reinicia el bot para intentar con la revisión web actual; si continúa, ` +
-                            `el rechazo puede ser temporal o específico de la cuenta.${reset}`
-                        );
-                        pendingPairingPhone = '';
-                        pendingLoginMethod = undefined;
-                        return;
-                    }
-
-                    if (statusCode === 515 || isStreamError) {
-                        console.log(
-                            `${lila}[ RECONNECT ] Reiniciando socket por actualización de sesión...${reset}`
-                        );
-                        scheduleMainReconnect(2000);
-
-                    } else if (statusCode === DisconnectReason.loggedOut) {
-                        console.log(
-                            `${rosa}[ SESSION ] WhatsApp invalidó o cerró la sesión. ` +
-                            `Se borrarán las credenciales locales y se mostrará un QR para volver a vincular.${reset}`
-                        );
-                        pendingPairingPhone = '';
-                        pendingLoginMethod = 'qr';
-                        forceQrReauthentication = true;
-                        scheduleMainReconnect(2000, true);
-
-                    } else {
-                        console.log(
-                            `${lila}[ CONEXION ] Desconectado (Status ${statusCode}). Reintentando...${reset}`
-                        );
-                        scheduleMainReconnect(
-                            pendingLoginMethod === 'code' && statusCode === 428 ? 15000 : 3000
+                            `${rojo}[ ERROR ] No se pudo guardar el estado de vinculación:${reset}`,
+                            error
                         );
                     }
                 }
+
+                if (
+                    statusCode ===
+                    DisconnectReason.loggedOut
+                ) {
+                    console.error(
+                        `${rojo}[ SESSION ] WhatsApp reportó cierre de sesión (401).${reset}`
+                    );
+
+                    console.error(
+                        `${rosa}[ SESSION ] Las credenciales locales se conservarán.${reset}`
+                    );
+
+                    console.error(
+                        `${lila}[ SESSION ] Reconexión automática detenida. ` +
+                        `Revisa los dispositivos vinculados antes de volver a iniciar.${reset}`
+                    );
+
+                    pendingPairingPhone = '';
+                    pendingLoginMethod = undefined;
+
+                    return;
+                }
+
+                if (statusCode === 405) {
+                    console.error(
+                        `${rojo}[ CONEXIÓN ] WhatsApp rechazó el inicio de sesión (405).${reset}`
+                    );
+
+                    console.error(
+                        `${lila}[ CONEXIÓN ] Se conservará la sesión. ` +
+                        `Reconexión detenida para evitar un bucle.${reset}`
+                    );
+
+                    pendingPairingPhone = '';
+                    pendingLoginMethod = undefined;
+
+                    return;
+                }
+
+                if (
+                    statusCode ===
+                    DisconnectReason.restartRequired
+                ) {
+                    console.log(
+                        `${lila}[ RECONNECT ] Reiniciando socket por actualización de sesión...${reset}`
+                    );
+
+                    scheduleMainReconnect(2000);
+
+                    return;
+                }
+
+                const delay =
+                    pendingLoginMethod === 'code' &&
+                    statusCode === 428
+                        ? 15000
+                        : 3000;
+
+                console.log(
+                    `${lila}[ CONEXION ] Desconectado ` +
+                    `(Status ${statusCode}). Reintentando...${reset}`
+                );
+
+                scheduleMainReconnect(delay);
             } catch (err) {
                 console.error(
                     `${rojo}[ ERROR CONNECTION.UPDATE ]${reset}`,
@@ -408,7 +526,6 @@ ${rosa}─────── ❀ ───────${reset}
                 `${rojo}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${reset}\n`
             );
         }
-
     } catch (err) {
         console.error(
             `\n${rojo}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${reset}`
@@ -428,8 +545,11 @@ ${rosa}─────── ❀ ───────${reset}
     }
 }
 
-const originalStdoutWrite = process.stdout.write.bind(process.stdout);
-const originalStderrWrite = process.stderr.write.bind(process.stderr);
+const originalStdoutWrite =
+    process.stdout.write.bind(process.stdout);
+
+const originalStderrWrite =
+    process.stderr.write.bind(process.stderr);
 
 const filterNoise = (
     chunk: any,
@@ -462,10 +582,15 @@ const filterNoise = (
         return true;
     }
 
-    return originalStdoutWrite(chunk, encoding, callback);
+    return originalStdoutWrite(
+        chunk,
+        encoding,
+        callback
+    );
 };
 
 process.stdout.write = filterNoise as any;
+
 process.stderr.write = (
     chunk: any,
     encoding?: any,
@@ -497,7 +622,11 @@ process.stderr.write = (
         return true;
     }
 
-    return originalStderrWrite(chunk, encoding, callback);
+    return originalStderrWrite(
+        chunk,
+        encoding,
+        callback
+    );
 };
 
 process.on('uncaughtException', (err) => {
@@ -518,7 +647,8 @@ process.on('unhandledRejection', (reason) => {
 
 async function showBanner() {
     try {
-        const { default: cfonts } = await import('cfonts');
+        const { default: cfonts } =
+            await import('cfonts');
 
         cfonts.say('YAE MIKU', {
             font: 'simple',
@@ -537,7 +667,10 @@ async function showBanner() {
 
         console.log('');
     } catch {
-        console.log(`\n${rosa}  YAE MIKU${reset}\n${lila}  BY ABRAHAN-M${reset}\n`);
+        console.log(
+            `\n${rosa}  YAE MIKU${reset}\n` +
+            `${lila}  BY ABRAHAN-M${reset}\n`
+        );
     }
 }
 
