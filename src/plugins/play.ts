@@ -21,7 +21,8 @@ export const description = 'Busca y descarga canciones de YouTube en formato MP3
 const MB = 1024 * 1024;
 const MAX_AUDIO_BYTES = 40 * MB;
 const MAX_CACHE_BYTES = 32 * MB;
-const API = 'https://api.stellarwa.xyz/dl/ytmp3';
+const STELLAR_API = 'https://api.stellarwa.xyz/dl/ytmp3';
+const SAVETUBE_API = 'https://yae-media-api.onrender.com/mp3';
 
 const UA = 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36';
 
@@ -308,13 +309,27 @@ function isMp3(bytes: Buffer): boolean {
 }
 
 const cooldownKey = Symbol.for('yae.stellar.cooldown.v1');
+const saveTubeCooldownKey = Symbol.for('yae.savetube.cooldown.v1');
 
 const stellarState: { until: number } =
     ((globalThis as any)[cooldownKey] ??= {
         until: 0
     });
 
+const saveTubeState: { until: number } =
+    (processState[saveTubeCooldownKey] ??= { until: 0 });
+
 async function fetchAudio(videoId: string): Promise<AudioFile> {
+    const saveTubeKey = process.env.SAVETUBE_ACCESS_KEY?.trim();
+
+    if (saveTubeKey && saveTubeKey.length >= 24 && Date.now() >= saveTubeState.until) {
+        try {
+            return await downloadAudio(videoId, 'SaveTube', saveTubeKey);
+        } catch (error) {
+            console.warn(`[PLAY] SaveTube: ${errorText(error)}. Probando Stellar.`);
+        }
+    }
+
     const key = String(global.key || '').trim();
 
     if (!key) {
@@ -331,6 +346,15 @@ async function fetchAudio(videoId: string): Promise<AudioFile> {
         );
     }
 
+    return downloadAudio(videoId, 'Stellar', key);
+}
+
+async function downloadAudio(
+    videoId: string,
+    provider: 'SaveTube' | 'Stellar',
+    key: string
+): Promise<AudioFile> {
+    const saveTube = provider === 'SaveTube';
     const directory = await getTemporaryDirectory();
 
     const file = join(
@@ -344,15 +368,12 @@ async function fetchAudio(videoId: string): Promise<AudioFile> {
     let stream: any;
 
     try {
-        const response = await client.get(API, {
-            params: {
-                url,
-                key
-            },
+        const response = await client.get(saveTube ? SAVETUBE_API : STELLAR_API, {
+            params: saveTube ? { url, provider: 'savetube' } : { url, key },
             responseType: 'stream',
             timeout: 120_000,
             signal,
-            maxRedirects: 3,
+            maxRedirects: saveTube ? 0 : 3,
             beforeRedirect(options) {
                 if (!validDownloadUrl(options.href)) {
                     throw new Error(
@@ -362,7 +383,8 @@ async function fetchAudio(videoId: string): Promise<AudioFile> {
             },
             headers: {
                 Accept: 'audio/mpeg,audio/*,application/octet-stream,*/*',
-                'Accept-Encoding': 'identity'
+                'Accept-Encoding': 'identity',
+                ...(saveTube ? { 'x-yae-savetube-key': key } : {})
             }
         });
 
@@ -381,7 +403,7 @@ async function fetchAudio(videoId: string): Promise<AudioFile> {
             length > MAX_AUDIO_BYTES
         ) {
             throw new Error(
-                'Stellar no devolvió un archivo MP3 válido'
+                `${provider} no devolvió un archivo MP3 válido`
             );
         }
 
@@ -446,12 +468,12 @@ async function fetchAudio(videoId: string): Promise<AudioFile> {
 
         if (!isMp3(header.subarray(0, read))) {
             throw new Error(
-                'Stellar no entregó un MP3 válido'
+                `${provider} no entregó un MP3 válido`
             );
         }
 
         console.log(
-            `[PLAY] Stellar: audio listo (${(size / MB).toFixed(2)} MB)`
+            `[PLAY] ${provider}: audio listo (${(size / MB).toFixed(2)} MB)`
         );
 
         return {
@@ -479,10 +501,8 @@ async function fetchAudio(videoId: string): Promise<AudioFile> {
                 Date.now() +
                 Math.max(15, Math.min(3600, seconds)) * 1000;
 
-            stellarState.until = Math.max(
-                stellarState.until,
-                until
-            );
+            const state = saveTube ? saveTubeState : stellarState;
+            state.until = Math.max(state.until, until);
         }
 
         throw error;
