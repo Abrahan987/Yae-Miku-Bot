@@ -12,7 +12,6 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import http from 'node:http';
 import https from 'node:https';
-import { isIP } from 'node:net';
 
 export const command = ['play', 'mp3', 'ytmp3', 'ytaudio', 'playaudio'];
 export const category = 'descargas';
@@ -21,7 +20,6 @@ export const description = 'Busca y descarga canciones de YouTube en formato MP3
 const MB = 1024 * 1024;
 const MAX_AUDIO_BYTES = 40 * MB;
 const MAX_CACHE_BYTES = 32 * MB;
-const STELLAR_API = 'https://api.stellarwa.xyz/dl/ytmp3';
 const SAVETUBE_API = 'https://yae-media-api.onrender.com/mp3';
 
 const UA = 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36';
@@ -239,36 +237,6 @@ function getVideoId(input: string): string | null {
     }
 }
 
-function validDownloadUrl(value: unknown): value is string {
-    if (typeof value !== 'string') return false;
-
-    try {
-        const url = new URL(value);
-
-        if (
-            url.protocol !== 'https:' ||
-            url.username ||
-            url.password ||
-            url.port
-        ) return false;
-
-        const host = url.hostname
-            .toLowerCase()
-            .replace(/\.$/, '');
-
-        if (
-            !host.includes('.') ||
-            host.endsWith('.localhost') ||
-            host.endsWith('.local') ||
-            isIP(host.replace(/^\[|\]$/g, ''))
-        ) return false;
-
-        return true;
-    } catch {
-        return false;
-    }
-}
-
 function cleanTitle(value: string): string {
     return value
         .replace(/[\\/:*?"<>|\x00-\x1f]/g, '')
@@ -308,53 +276,18 @@ function isMp3(bytes: Buffer): boolean {
     return false;
 }
 
-const cooldownKey = Symbol.for('yae.stellar.cooldown.v1');
 const saveTubeCooldownKey = Symbol.for('yae.savetube.cooldown.v1');
-
-const stellarState: { until: number } =
-    ((globalThis as any)[cooldownKey] ??= {
-        until: 0
-    });
-
 const saveTubeState: { until: number } =
     (processState[saveTubeCooldownKey] ??= { until: 0 });
 
 async function fetchAudio(videoId: string): Promise<AudioFile> {
-    const saveTubeKey = process.env.SAVETUBE_ACCESS_KEY?.trim();
-
-    if (saveTubeKey && saveTubeKey.length >= 24 && Date.now() >= saveTubeState.until) {
-        try {
-            return await downloadAudio(videoId, 'SaveTube', saveTubeKey);
-        } catch (error) {
-            console.warn(`[PLAY] SaveTube: ${errorText(error)}. Probando Stellar.`);
-        }
-    }
-
-    const key = String(global.key || '').trim();
-
-    if (!key) {
+    if (Date.now() < saveTubeState.until) {
         throw Object.assign(
-            new Error('global.key no está configurada'),
-            { code: 'STELLAR_KEY_MISSING' }
+            new Error('SaveTube está temporalmente limitado'),
+            { code: 'SAVETUBE_COOLDOWN' }
         );
     }
 
-    if (Date.now() < stellarState.until) {
-        throw Object.assign(
-            new Error('Stellar está temporalmente limitado'),
-            { code: 'STELLAR_COOLDOWN' }
-        );
-    }
-
-    return downloadAudio(videoId, 'Stellar', key);
-}
-
-async function downloadAudio(
-    videoId: string,
-    provider: 'SaveTube' | 'Stellar',
-    key: string
-): Promise<AudioFile> {
-    const saveTube = provider === 'SaveTube';
     const directory = await getTemporaryDirectory();
 
     const file = join(
@@ -368,23 +301,15 @@ async function downloadAudio(
     let stream: any;
 
     try {
-        const response = await client.get(saveTube ? SAVETUBE_API : STELLAR_API, {
-            params: saveTube ? { url, provider: 'savetube' } : { url, key },
+        const response = await client.get(SAVETUBE_API, {
+            params: { url },
             responseType: 'stream',
             timeout: 120_000,
             signal,
-            maxRedirects: saveTube ? 0 : 3,
-            beforeRedirect(options) {
-                if (!validDownloadUrl(options.href)) {
-                    throw new Error(
-                        'Redirección inválida de Stellar'
-                    );
-                }
-            },
+            maxRedirects: 0,
             headers: {
-                Accept: 'audio/mpeg,audio/*,application/octet-stream,*/*',
-                'Accept-Encoding': 'identity',
-                ...(saveTube ? { 'x-yae-savetube-key': key } : {})
+                Accept: 'audio/mpeg',
+                'Accept-Encoding': 'identity'
             }
         });
 
@@ -399,11 +324,11 @@ async function downloadAudio(
         );
 
         if (
-            /text\/|application\/(?:json|xml)|html/.test(type) ||
+            !/^audio\/mpeg(?:\s*;|$)/.test(type) ||
             length > MAX_AUDIO_BYTES
         ) {
             throw new Error(
-                `${provider} no devolvió un archivo MP3 válido`
+                'SaveTube no devolvió un archivo MP3 válido'
             );
         }
 
@@ -468,12 +393,12 @@ async function downloadAudio(
 
         if (!isMp3(header.subarray(0, read))) {
             throw new Error(
-                `${provider} no entregó un MP3 válido`
+                'SaveTube no entregó un MP3 válido'
             );
         }
 
         console.log(
-            `[PLAY] ${provider}: audio listo (${(size / MB).toFixed(2)} MB)`
+            `[PLAY] SaveTube: audio listo (${(size / MB).toFixed(2)} MB)`
         );
 
         return {
@@ -501,8 +426,7 @@ async function downloadAudio(
                 Date.now() +
                 Math.max(15, Math.min(3600, seconds)) * 1000;
 
-            const state = saveTube ? saveTubeState : stellarState;
-            state.until = Math.max(state.until, until);
+            saveTubeState.until = Math.max(saveTubeState.until, until);
         }
 
         throw error;
@@ -862,13 +786,11 @@ export default async function (
 
         const limit =
             error?.response?.status === 429 ||
-            error?.code === 'STELLAR_COOLDOWN';
+            error?.code === 'SAVETUBE_COOLDOWN';
 
         const message = limit
-            ? '⏳ Stellar alcanzó su límite temporal. Inténtalo más tarde.'
-            : error?.code === 'STELLAR_KEY_MISSING'
-                ? '⚠︎ El administrador debe configurar global.key.'
-                : `⚠︎ 𝙾𝙲𝚄𝚁𝚁𝙸Ó 𝚄𝙽 𝙴𝚁𝚁𝙾𝚁 𝙰𝙻 𝙾𝙱𝚃𝙴𝙽𝙴𝚁 𝙴𝙻 𝙰𝚄𝙳𝙸𝙾`;
+            ? '⏳ SaveTube alcanzó su límite temporal. Inténtalo más tarde.'
+            : `⚠︎ 𝙾𝙲𝚄𝚁𝚁𝙸Ó 𝚄𝙽 𝙴𝚁𝚁𝙾𝚁 𝙰𝙻 𝙾𝙱𝚃𝙴𝙽𝙴𝚁 𝙴𝙻 𝙰𝚄𝙳𝙸𝙾`;
 
         await msg.reply(message).catch(() => {});
 
