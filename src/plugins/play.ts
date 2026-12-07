@@ -12,15 +12,17 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import http from 'node:http';
 import https from 'node:https';
+import {
+    describeYaeMediaError, MAX_YAE_MEDIA_BYTES, sendYaePreview,
+    WHATSAPP_UPLOAD_TIMEOUT_MS, withYaeDownload, YaeMediaError
+} from '../lib/yae-media.ts';
 
 export const command = ['play', 'mp3', 'ytmp3', 'ytaudio', 'playaudio'];
 export const category = 'descargas';
 export const description = 'Busca y descarga canciones de YouTube en formato MP3.';
 
 const MB = 1024 * 1024;
-const MAX_AUDIO_BYTES = 40 * MB;
 const MAX_CACHE_BYTES = 32 * MB;
-const SAVETUBE_API = 'https://yae-media-api.onrender.com/mp3';
 
 const UA = 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36';
 
@@ -246,13 +248,7 @@ function cleanTitle(value: string): string {
 }
 
 function errorText(error: any): string {
-    return error?.response?.status
-        ? `HTTP ${error.response.status}`
-        : String(
-            error?.code ||
-            error?.name ||
-            'Error'
-        );
+    return String(error?.code || error?.name || 'Error');
 }
 
 function isMp3(bytes: Buffer): boolean {
@@ -282,10 +278,7 @@ const saveTubeState: { until: number } =
 
 async function fetchAudio(videoId: string): Promise<AudioFile> {
     if (Date.now() < saveTubeState.until) {
-        throw Object.assign(
-            new Error('SaveTube está temporalmente limitado'),
-            { code: 'SAVETUBE_COOLDOWN' }
-        );
+        throw new YaeMediaError('SAVETUBE_COOLDOWN', '⏳ SaveTube alcanzó su límite temporal. Inténtalo más tarde.', 429);
     }
 
     const directory = await getTemporaryDirectory();
@@ -295,107 +288,38 @@ async function fetchAudio(videoId: string): Promise<AudioFile> {
         `${videoId}-${randomUUID()}.mp3`
     );
 
-    const url = `https://youtu.be/${videoId}`;
-    const signal = AbortSignal.timeout(120_000);
-
-    let stream: any;
-
     try {
-        const response = await client.get(SAVETUBE_API, {
-            params: { url },
-            responseType: 'stream',
-            timeout: 120_000,
-            signal,
-            maxRedirects: 0,
-            headers: {
-                Accept: 'audio/mpeg',
-                'Accept-Encoding': 'identity'
-            }
-        });
+        const size = await withYaeDownload(client, 'mp3', videoId, async (response, signal) => {
+            const type = String(response.headers['content-type'] || '').toLowerCase();
+            const length = Number(response.headers['content-length'] || 0);
+            const invalid = new YaeMediaError('INVALID_MP3', '⚠️ La API no devolvió un archivo MP3 válido.');
+            const oversized = new YaeMediaError('SIZE_LIMIT', '⚠️ El audio supera el límite de 40 MB.');
+            if (length > MAX_YAE_MEDIA_BYTES) throw oversized;
+            if (!/^audio\/mpeg(?:\s*;|$)/.test(type)) throw invalid;
 
-        stream = response.data;
-
-        const type = String(
-            response.headers['content-type'] || ''
-        ).toLowerCase();
-
-        const length = Number(
-            response.headers['content-length'] || 0
-        );
-
-        if (
-            !/^audio\/mpeg(?:\s*;|$)/.test(type) ||
-            length > MAX_AUDIO_BYTES
-        ) {
-            throw new Error(
-                'SaveTube no devolvió un archivo MP3 válido'
-            );
-        }
-
-        let size = 0;
-
-        const limiter = new Transform({
-            transform(chunk: Buffer, _encoding, callback) {
-                size += chunk.length;
-
-                if (size > MAX_AUDIO_BYTES) {
-                    callback(
-                        new Error('Audio superior a 40 MB')
-                    );
-                } else {
-                    callback(null, chunk);
+            let received = 0;
+            const limiter = new Transform({
+                transform(chunk: Buffer, _encoding, callback) {
+                    received += chunk.length;
+                    if (received > MAX_YAE_MEDIA_BYTES) callback(oversized);
+                    else callback(null, chunk);
                 }
+            });
+            await pipeline(response.data, limiter, createWriteStream(file, { flags: 'wx' }), { signal });
+            if (received < 1024 || (length && !response.headers['content-encoding'] && received !== length)) {
+                throw new YaeMediaError('INCOMPLETE_MP3', '⚠️ La API entregó un audio incompleto.');
             }
+
+            const handle = await fs.open(file, 'r');
+            try {
+                const header = Buffer.alloc(4096);
+                const { bytesRead } = await handle.read(header, 0, header.length, 0);
+                if (!isMp3(header.subarray(0, bytesRead))) throw invalid;
+            } finally {
+                await handle.close();
+            }
+            return received;
         });
-
-        await pipeline(
-            stream,
-            limiter,
-            createWriteStream(file, {
-                flags: 'wx'
-            }),
-            { signal }
-        );
-
-        if (size < 1024) {
-            throw new Error(
-                'Audio incompleto o demasiado pequeño'
-            );
-        }
-
-        if (
-            length &&
-            !response.headers['content-encoding'] &&
-            size !== length
-        ) {
-            throw new Error(
-                'La descarga está incompleta'
-            );
-        }
-
-        const handle = await fs.open(file, 'r');
-        const header = Buffer.alloc(4096);
-
-        let read = 0;
-
-        try {
-            const data = await handle.read(
-                header,
-                0,
-                header.length,
-                0
-            );
-
-            read = data.bytesRead;
-        } finally {
-            await handle.close();
-        }
-
-        if (!isMp3(header.subarray(0, read))) {
-            throw new Error(
-                'SaveTube no entregó un MP3 válido'
-            );
-        }
 
         console.log(
             `[PLAY] SaveTube: audio listo (${(size / MB).toFixed(2)} MB)`
@@ -408,23 +332,13 @@ async function fetchAudio(videoId: string): Promise<AudioFile> {
             evicted: false
         };
 
-    } catch (error: any) {
-        stream?.destroy?.();
-        error?.response?.data?.destroy?.();
-
+    } catch (error) {
         unlinkQuietly(file);
 
-        if (error?.response?.status === 429) {
-            const retry = error.response.headers?.['retry-after'];
-
-            const seconds =
-                typeof retry === 'string' && /^\d+$/.test(retry)
-                    ? Number(retry)
-                    : 30;
-
+        if (error instanceof YaeMediaError && error.status === 429) {
             const until =
                 Date.now() +
-                Math.max(15, Math.min(3600, seconds)) * 1000;
+                Math.max(15, error.retrySeconds ?? 30) * 1000;
 
             saveTubeState.until = Math.max(saveTubeState.until, until);
         }
@@ -445,9 +359,7 @@ async function acquireAudio(videoId: string): Promise<AudioFile> {
 
     if (!pending) {
         if (queue.size >= 20) {
-            throw new Error(
-                'Hay demasiadas descargas pendientes'
-            );
+            throw new YaeMediaError('BOT_QUEUE_FULL', '⏳ El bot tiene demasiadas descargas pendientes. Inténtalo más tarde.');
         }
 
         const job = queue.add(async () => {
@@ -674,7 +586,8 @@ export default async function (
     sock: any,
     msg: any,
     extra: any,
-    db: any
+    db: any,
+    rawMessage?: any
 ) {
     const text = (extra.args || []).join(' ').trim();
 
@@ -695,6 +608,8 @@ export default async function (
     let audio: AudioFile | undefined;
     let job: Promise<AudioFile> | undefined;
     let thumbJob: Promise<Buffer | null> | undefined;
+    let sending = false;
+    let finished = false;
 
     try {
         const id = getVideoId(text);
@@ -744,27 +659,11 @@ export default async function (
             `𝙳𝙴𝚂𝙲𝙰𝚁𝙶𝙰𝙽𝙳𝙾 𝙰𝚄𝙳𝙸𝙾...\n\n` +
             `ꨄ︎ ${global.nmcreador}`;
 
-        try {
-            const image = await thumbJob;
-
-            if (image) {
-                await sock.sendMessage(
-                    msg.from,
-                    {
-                        image,
-                        caption: infoText
-                    },
-                    { quoted: msg }
-                );
-            } else {
-                await msg.reply(infoText).catch(() => {});
-            }
-        } catch {
-            await msg.reply(infoText).catch(() => {});
-        }
+        const quoted = rawMessage ?? msg;
+        void sendYaePreview(sock, msg, quoted, infoText, thumbJob, () => sending || finished);
 
         audio = await job;
-
+        sending = true;
         await sock.sendMessage(
             msg.from,
             {
@@ -775,26 +674,20 @@ export default async function (
                 fileName: `${cleanTitle(audio.title || title)}.mp3`,
                 ptt: false
             },
-            { quoted: msg }
+            { quoted, mediaUploadTimeoutMs: WHATSAPP_UPLOAD_TIMEOUT_MS }
         );
 
     } catch (error: any) {
+        finished = true;
         console.error(
-            '[PLAY] Fallo total:',
+            sending ? '[PLAY] Fallo al enviar a WhatsApp:' : '[PLAY] Fallo de descarga:',
             errorText(error)
         );
 
-        const limit =
-            error?.response?.status === 429 ||
-            error?.code === 'SAVETUBE_COOLDOWN';
-
-        const message = limit
-            ? '⏳ SaveTube alcanzó su límite temporal. Inténtalo más tarde.'
-            : `⚠︎ 𝙾𝙲𝚄𝚁𝚁𝙸Ó 𝚄𝙽 𝙴𝚁𝚁𝙾𝚁 𝙰𝙻 𝙾𝙱𝚃𝙴𝙽𝙴𝚁 𝙴𝙻 𝙰𝚄𝙳𝙸𝙾`;
-
-        await msg.reply(message).catch(() => {});
+        await msg.reply(describeYaeMediaError(error, sending, 'mp3')).catch(() => {});
 
     } finally {
+        finished = true;
         if (audio) {
             releaseAudio(audio);
         } else if (job) {

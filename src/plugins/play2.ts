@@ -5,13 +5,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import {
+    describeYaeMediaError, MAX_YAE_MEDIA_BYTES, sendYaePreview,
+    WHATSAPP_UPLOAD_TIMEOUT_MS, withYaeDownload, YaeMediaError
+} from '../lib/yae-media.ts';
 
 export const command = ['play2', 'mp4', 'ytmp4', 'ytvideo', 'playvideo'];
 export const category = 'descargas';
 export const description = 'Busca y descarga videos de YouTube en formato MP4.';
-const SAVETUBE_API = 'https://yae-media-api.onrender.com/mp4';
-const MAX_VIDEO_BYTES = 150 * 1024 * 1024;
-const VIDEO_TIMEOUT_MS = 120_000;
 const YOUTUBE_ID = /^[a-zA-Z0-9_-]{11}$/;
 const YOUTUBE_LINK = /^(?:https?:\/\/)?(?:(?:www\.|m\.|music\.)?youtube\.com|youtu\.be|www\.youtu\.be|(?:www\.)?youtube-nocookie\.com)\//i;
 const processing = new Set<string>();
@@ -40,13 +41,13 @@ function extractVideoId(input: string): string | null {
     }
 }
 
-async function describeVideo(videoId: string) {
+async function readVideoInfo<T>(request: Promise<T>, timeout: number): Promise<T | null> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
         return await Promise.race([
-            ytsearch({ videoId }).catch(() => null),
+            request.catch(() => null),
             new Promise<null>(resolve => {
-                timer = setTimeout(() => resolve(null), 2500);
+                timer = setTimeout(() => resolve(null), timeout);
                 timer.unref?.();
             })
         ]);
@@ -55,60 +56,56 @@ async function describeVideo(videoId: string) {
     }
 }
 
-async function downloadVideo(videoId: string, file: string): Promise<void> {
-    const signal = AbortSignal.timeout(VIDEO_TIMEOUT_MS);
+async function getThumbnail(videoId: string): Promise<Buffer | null> {
     try {
-        const response = await axios.get(SAVETUBE_API, {
-            params: { url: 'https://youtu.be/' + videoId },
-            responseType: 'stream',
-            timeout: VIDEO_TIMEOUT_MS,
-            signal,
-            maxRedirects: 0,
-            headers: {
-                Accept: 'video/mp4',
-                'Accept-Encoding': 'identity'
-            }
+        const response = await axios.get(`https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`, {
+            responseType: 'arraybuffer',
+            timeout: 2500,
+            signal: AbortSignal.timeout(2500),
+            maxContentLength: 512 * 1024,
+            maxRedirects: 0
         });
+        return String(response.headers['content-type']).startsWith('image/') ? Buffer.from(response.data) : null;
+    } catch {
+        return null;
+    }
+}
 
-        const stream = response.data;
+async function downloadVideo(videoId: string, file: string): Promise<void> {
+    await withYaeDownload(axios, 'mp4', videoId, async (response, signal) => {
         const type = String(response.headers['content-type'] || '').toLowerCase();
         const length = Number(response.headers['content-length'] || 0);
-        if (!/^video\/mp4(?:\s*;|$)/.test(type) || length > MAX_VIDEO_BYTES) {
-            stream.destroy();
-            throw new Error('SaveTube no devolvió un MP4 válido o el video supera 150 MB');
-        }
+        const invalid = new YaeMediaError('INVALID_MP4', '⚠️ La API no devolvió un archivo MP4 válido.');
+        const oversized = new YaeMediaError('SIZE_LIMIT', '⚠️ El video supera el límite de 40 MB.');
+        if (length > MAX_YAE_MEDIA_BYTES) throw oversized;
+        if (!/^video\/mp4(?:\s*;|$)/.test(type)) throw invalid;
 
         let size = 0;
         const limiter = new Transform({
             transform(chunk: Buffer, _encoding, callback) {
                 size += chunk.length;
-                if (size > MAX_VIDEO_BYTES) callback(new Error('Video superior a 150 MB'));
+                if (size > MAX_YAE_MEDIA_BYTES) callback(oversized);
                 else callback(null, chunk);
             }
         });
-        await pipeline(stream, limiter, createWriteStream(file, { flags: 'wx' }), { signal });
+        await pipeline(response.data, limiter, createWriteStream(file, { flags: 'wx' }), { signal });
 
         if (size < 8 || (length && !response.headers['content-encoding'] && size !== length)) {
-            throw new Error('La descarga del video está incompleta');
+            throw new YaeMediaError('INCOMPLETE_MP4', '⚠️ La API entregó un video incompleto.');
         }
 
         const handle = await fs.open(file, 'r');
         try {
             const header = Buffer.alloc(8);
             const { bytesRead } = await handle.read(header, 0, header.length, 0);
-            if (bytesRead !== header.length || header.toString('ascii', 4) !== 'ftyp') {
-                throw new Error('SaveTube no entregó un MP4 válido');
-            }
+            if (bytesRead !== header.length || header.toString('ascii', 4) !== 'ftyp') throw invalid;
         } finally {
             await handle.close();
         }
-    } catch (error: any) {
-        error?.response?.data?.destroy?.();
-        throw error;
-    }
+    });
 }
 
-export default async function (sock: any, msg: any, extra: any, db: any) {
+export default async function (sock: any, msg: any, extra: any, db: any, rawMessage?: any) {
     const text = (extra.args || []).join(' ').trim();
 
     if (!text) {
@@ -133,6 +130,8 @@ export default async function (sock: any, msg: any, extra: any, db: any) {
     processing.add(requestKey);
     let directory: string | undefined;
     let download: Promise<void> | undefined;
+    let sending = false;
+    let finished = false;
 
     try {
         let videoId = directId;
@@ -143,7 +142,8 @@ export default async function (sock: any, msg: any, extra: any, db: any) {
                 return msg.reply(`🍥 𝙴𝙻 𝙴𝙽𝙻𝙰𝙲𝙴 𝙳𝙴 𝚈𝙾𝚄𝚃𝚄𝙱𝙴 𝙽𝙾 𝙴𝚂 𝚅Á𝙻𝙸𝙳𝙾 ❀`);
             }
 
-            const result = await ytsearch(text);
+            const result = await readVideoInfo(ytsearch(text), 12_000);
+            if (!result) return msg.reply('⚠️ La búsqueda no respondió. Prueba con el enlace directo del video.');
             searchData = result.videos?.[0];
             if (!searchData) {
                 return msg.reply(`🍥 𝙽𝙾 𝙴𝙽𝙲𝙾𝙽𝚃𝚁É 𝚅Í𝙳𝙴𝙾𝚂 𝙿𝙰𝚁𝙰 𝙴𝚂𝙰 𝙱Ú𝚂𝚀𝚄𝙴𝙳𝙰 ❀`);
@@ -160,8 +160,8 @@ export default async function (sock: any, msg: any, extra: any, db: any) {
         download = downloadVideo(videoId, file);
         void download.catch(() => {});
 
-        searchData ??= await describeVideo(videoId);
-        const thumb = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+        const thumbnail = getThumbnail(videoId);
+        searchData ??= await readVideoInfo(ytsearch({ videoId }), 2500);
 
         const quickTitle = searchData?.title || 'YouTube Video';
         const quickAuthor = searchData?.author?.name || 'Desconocido';
@@ -177,24 +177,11 @@ export default async function (sock: any, msg: any, extra: any, db: any) {
             `𝙳𝙴𝚂𝙲𝙰𝚁𝙶𝙰𝙽𝙳𝙾 𝚅Í𝙳𝙴𝙾...\n\n` +
             `ꨄ︎ ${global.nmcreador}`;
 
-        try {
-            const thumbRes = await axios.get(thumb, {
-                responseType: 'arraybuffer',
-                timeout: 2500,
-                signal: AbortSignal.timeout(2500),
-                maxContentLength: 512 * 1024,
-                maxRedirects: 0
-            });
-            await sock.sendMessage(
-                msg.from,
-                { image: Buffer.from(thumbRes.data), caption: quickInfo },
-                { quoted: msg }
-            );
-        } catch {
-            await msg.reply(quickInfo).catch(() => {});
-        }
+        const quoted = rawMessage ?? msg;
+        void sendYaePreview(sock, msg, quoted, quickInfo, thumbnail, () => sending || finished);
 
         await download;
+        sending = true;
         await sock.sendMessage(
             msg.from,
             {
@@ -203,16 +190,14 @@ export default async function (sock: any, msg: any, extra: any, db: any) {
                 fileName: `${cleanTitle(quickTitle)}.mp4`,
                 caption: quickTitle
             },
-            { quoted: msg }
+            { quoted, mediaUploadTimeoutMs: WHATSAPP_UPLOAD_TIMEOUT_MS }
         );
     } catch (error: any) {
-        const status = error?.response?.status;
-        console.error('[PLAY2] SaveTube:', status ? `HTTP ${status}` : error?.code || error?.name || 'Error');
-        if (status === 429) {
-            return msg.reply('⏳ SaveTube alcanzó su límite temporal. Inténtalo más tarde.');
-        }
-        await msg.reply(`⚠︎ 𝙾𝙲𝚄𝚛𝚛𝙸𝚘́ 𝚞𝚗 𝚎𝚛𝚛𝚘𝚛 𝙰𝙻 𝙾𝙱𝚃𝙴𝙽𝙴𝚁 𝙴𝙻 𝚅Í𝙳𝙴𝙾`);
+        finished = true;
+        console.error(sending ? '[PLAY2] Fallo al enviar a WhatsApp:' : '[PLAY2] Fallo de descarga:', error?.code || error?.name || 'Error');
+        await msg.reply(describeYaeMediaError(error, sending, 'mp4')).catch(() => {});
     } finally {
+        finished = true;
         processing.delete(requestKey);
         if (download) await download.catch(() => {});
         if (directory) await fs.rm(directory, { recursive: true, force: true }).catch(() => {});
