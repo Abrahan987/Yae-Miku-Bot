@@ -1,584 +1,170 @@
+import axios from 'axios'
+import { randomUUID } from 'node:crypto'
+import { createWriteStream, promises as fs } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Transform } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 
-import axios from 'axios';
-import ytsearch from 'yt-search';
-import { LRUCache } from 'lru-cache';
-import PQueue from 'p-queue';
-import { createWriteStream, rmSync } from 'node:fs';
-import { promises as fs } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
-import { Transform } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
-import http from 'node:http';
-import https from 'node:https';
-import {
-    describeYaeMediaError, MAX_YAE_MEDIA_BYTES, sendYaePreview,
-    WHATSAPP_UPLOAD_TIMEOUT_MS, withYaeDownload, YaeMediaError
-} from '../lib/yae-media.ts';
+export const command = ['play', 'mp3', 'ytmp3', 'ytaudio', 'playaudio']
+export const category = 'descargas'
+export const description = 'Busca y descarga canciones de YouTube.'
 
-export const command = ['play', 'mp3', 'ytmp3', 'ytaudio', 'playaudio'];
-export const category = 'descargas';
-export const description = 'Busca y descarga canciones de YouTube en formato MP3.';
+const API = 'https://stellarwa.xyz/youtube'
+const MAX_SIZE = 40 * 1024 * 1024
+const processing = new Set<string>()
 
-const MB = 1024 * 1024;
-const MAX_CACHE_BYTES = 32 * MB;
-
-const UA = 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36';
-
-const concurrency = Math.min(
-    4,
-    Math.max(
-        1,
-        Number.parseInt(process.env.YAE_AUDIO_CONCURRENCY || '1', 10) || 1
-    )
-);
-
-interface AudioFile {
-    path: string;
-    bytes: number;
-    refs: number;
-    evicted: boolean;
-    title?: string;
-}
-
-interface PendingAudio {
-    promise: Promise<AudioFile>;
-    waiters: number;
-    file?: AudioFile;
-}
-
-interface VideoInfo {
-    videoId: string;
-    title?: string;
-    author?: { name?: string };
-    views?: number;
-    seconds?: number;
-    timestamp?: string;
-    thumbnail?: string;
-    image?: string;
-}
-
-const client = axios.create({
-    httpAgent: new http.Agent({
-        keepAlive: true,
-        maxSockets: 8
-    }),
-    httpsAgent: new https.Agent({
-        keepAlive: true,
-        maxSockets: 8
-    }),
-    headers: {
-        'User-Agent': UA
-    },
-    maxRedirects: 4
-});
-
-const searchCache = new LRUCache<string, VideoInfo>({
-    max: 250,
-    ttl: 30 * 60_000
-});
-
-const searchInflight = new Map<string, Promise<VideoInfo | null>>();
-
-const thumbnails = new LRUCache<string, Buffer>({
-    maxSize: 10 * MB,
-    sizeCalculation: image => image.length,
-    ttl: 30 * 60_000
-});
-
-const queue = new PQueue({ concurrency });
-const inflight = new Map<string, PendingAudio>();
-
-let temporaryDirectory: Promise<string> | undefined;
-
-const tempKey = Symbol.for('yae.play.tempDirectories');
-const processState = globalThis as any;
-
-if (!processState[tempKey]) {
-    const directories = new Set<string>();
-
-    processState[tempKey] = directories;
-
-    process.once('exit', () => {
-        for (const directory of directories) {
-            try {
-                rmSync(directory, {
-                    recursive: true,
-                    force: true
-                });
-            } catch {}
-        }
-    });
-}
-
-const temporaryDirectories: Set<string> = processState[tempKey];
-
-const unlinkQuietly = (file: string) => {
-    void fs.unlink(file).catch(() => {});
-};
-
-async function cleanupStalePlayDirectories(): Promise<void> {
-    let entries: string[];
-
-    try {
-        entries = await fs.readdir(tmpdir());
-    } catch (error) {
-        console.warn('[PLAY TEMP CLEANUP]:', error);
-        return;
-    }
-
-    const now = Date.now();
-
-    await Promise.all(
-        entries
-            .filter(name => name.startsWith('yae-play-'))
-            .map(async name => {
-                const directory = join(tmpdir(), name);
-
-                try {
-                    const stat = await fs.stat(directory);
-
-                    if (!stat.isDirectory()) return;
-
-                    if (
-                        temporaryDirectories.has(directory) ||
-                        now - stat.mtimeMs < 60 * 60 * 1000
-                    ) return;
-
-                    await fs.rm(directory, {
-                        recursive: true,
-                        force: true
-                    });
-                } catch (error) {
-                    console.warn(
-                        '[PLAY TEMP CLEANUP]:',
-                        directory,
-                        error
-                    );
-                }
-            })
-    );
-}
-
-const stalePlayCleanup = cleanupStalePlayDirectories();
-
-const audioCache = new LRUCache<string, AudioFile>({
-    maxSize: MAX_CACHE_BYTES,
-    sizeCalculation: file => file.bytes,
-    ttl: 10 * 60_000,
-    ttlAutopurge: true,
-    dispose: file => {
-        file.evicted = true;
-
-        if (file.refs === 0) {
-            unlinkQuietly(file.path);
-        }
-    }
-});
-
-async function getTemporaryDirectory(): Promise<string> {
-    temporaryDirectory ??= stalePlayCleanup
-        .then(() =>
-            fs.mkdtemp(
-                join(tmpdir(), `yae-play-${process.pid}-`)
-            )
-        )
-        .then(dir => {
-            temporaryDirectories.add(dir);
-            return dir;
-        })
-        .catch(error => {
-            temporaryDirectory = undefined;
-            throw error;
-        });
-
-    return temporaryDirectory;
+const headers = {
+    'User-Agent': 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36',
+    Referer: 'https://stellarwa.xyz/youtube',
+    Accept: '*/*'
 }
 
 function getVideoId(input: string): string | null {
-    const text = input.trim();
+    const match = input.match(
+        /(?:youtube\.com\/(?:watch\?.*?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})/i
+    )
 
-    if (/^[a-zA-Z0-9_-]{11}$/.test(text)) {
-        return text;
-    }
-
-    try {
-        const url = new URL(text);
-        const host = url.hostname.toLowerCase();
-
-        if (host === 'youtu.be' || host === 'www.youtu.be') {
-            const id = url.pathname.split('/')[1];
-
-            return /^[a-zA-Z0-9_-]{11}$/.test(id || '')
-                ? id
-                : null;
-        }
-
-        if (![
-            'youtube.com',
-            'www.youtube.com',
-            'm.youtube.com',
-            'music.youtube.com',
-            'youtube-nocookie.com',
-            'www.youtube-nocookie.com'
-        ].includes(host)) return null;
-
-        const id =
-            url.searchParams.get('v') ||
-            url.pathname.match(
-                /^\/(?:shorts|live|embed|v)\/([\w-]{11})/
-            )?.[1];
-
-        return id && /^[a-zA-Z0-9_-]{11}$/.test(id)
-            ? id
-            : null;
-
-    } catch {
-        return null;
-    }
+    return match?.[1] || null
 }
 
-function cleanTitle(value: string): string {
-    return value
-        .replace(/[\\/:*?"<>|\x00-\x1f]/g, '')
-        .replace(/\s+/g, ' ')
+function cleanTitle(title: string) {
+    return title
+        .replace(/[\\/:*?"<>|]/g, '')
         .trim()
-        .slice(0, 100) || 'YouTube Audio';
+        .slice(0, 150) || 'YouTube Audio'
 }
 
-function errorText(error: any): string {
-    return String(error?.code || error?.name || 'Error');
+async function searchVideo(query: string) {
+    const { data, status } = await axios.get(`${API}/search`, {
+        params: { query },
+        headers,
+        timeout: 20000,
+        validateStatus: () => true
+    })
+
+    console.log(`[PLAY] Stellar Search: HTTP ${status}`)
+
+    if (status !== 200) {
+        throw new Error(`Stellar Search HTTP ${status}`)
+    }
+
+    if (!data?.status || !Array.isArray(data.result)) {
+        throw new Error(data?.error || 'Respuesta de búsqueda inválida')
+    }
+
+    return data.result
 }
 
-function isMp3(bytes: Buffer): boolean {
-    if (bytes.subarray(0, 3).toString() === 'ID3') {
-        return true;
-    }
+async function downloadAudio(url: string, file: string) {
+    const response = await axios.get(API, {
+        params: {
+            format: 'mp3',
+            url
+        },
+        headers,
+        responseType: 'stream',
+        timeout: 120000,
+        signal: AbortSignal.timeout(180000),
+        maxRedirects: 5,
+        validateStatus: () => true
+    })
 
-    for (let i = 0; i < bytes.length - 3; i++) {
-        if (
-            bytes[i] === 0xff &&
-            (bytes[i + 1] & 0xe0) === 0xe0 &&
-            (bytes[i + 1] & 0x18) !== 0x08 &&
-            (bytes[i + 1] & 0x06) !== 0 &&
-            (bytes[i + 2] & 0xf0) !== 0xf0 &&
-            (bytes[i + 2] & 0x0c) !== 0x0c
-        ) {
-            return true;
-        }
-    }
+    const type = String(
+        response.headers['content-type'] || ''
+    ).toLowerCase()
 
-    return false;
-}
+    console.log(`[PLAY] Stellar: HTTP ${response.status}`)
+    console.log(`[PLAY] Content-Type: ${type}`)
 
-const saveTubeCooldownKey = Symbol.for('yae.savetube.cooldown.v1');
-const saveTubeState: { until: number } =
-    (processState[saveTubeCooldownKey] ??= { until: 0 });
+    if (
+        response.status !== 200 ||
+        type.includes('json') ||
+        type.includes('html')
+    ) {
+        let body = ''
 
-async function fetchAudio(videoId: string): Promise<AudioFile> {
-    if (Date.now() < saveTubeState.until) {
-        throw new YaeMediaError('SAVETUBE_COOLDOWN', '⏳ SaveTube alcanzó su límite temporal. Inténtalo más tarde.', 429);
-    }
+        for await (const chunk of response.data) {
+            body += chunk.toString()
 
-    const directory = await getTemporaryDirectory();
-
-    const file = join(
-        directory,
-        `${videoId}-${randomUUID()}.mp3`
-    );
-
-    try {
-        const size = await withYaeDownload(client, 'mp3', videoId, async (response, signal) => {
-            const type = String(response.headers['content-type'] || '').toLowerCase();
-            const length = Number(response.headers['content-length'] || 0);
-            const invalid = new YaeMediaError('INVALID_MP3', '⚠️ La API no devolvió un archivo MP3 válido.');
-            const oversized = new YaeMediaError('SIZE_LIMIT', '⚠️ El audio supera el límite de 40 MB.');
-            if (length > MAX_YAE_MEDIA_BYTES) throw oversized;
-            if (!/^audio\/mpeg(?:\s*;|$)/.test(type)) throw invalid;
-
-            let received = 0;
-            const limiter = new Transform({
-                transform(chunk: Buffer, _encoding, callback) {
-                    received += chunk.length;
-                    if (received > MAX_YAE_MEDIA_BYTES) callback(oversized);
-                    else callback(null, chunk);
-                }
-            });
-            await pipeline(response.data, limiter, createWriteStream(file, { flags: 'wx' }), { signal });
-            if (received < 1024 || (length && !response.headers['content-encoding'] && received !== length)) {
-                throw new YaeMediaError('INCOMPLETE_MP3', '⚠️ La API entregó un audio incompleto.');
-            }
-
-            const handle = await fs.open(file, 'r');
-            try {
-                const header = Buffer.alloc(4096);
-                const { bytesRead } = await handle.read(header, 0, header.length, 0);
-                if (!isMp3(header.subarray(0, bytesRead))) throw invalid;
-            } finally {
-                await handle.close();
-            }
-            return received;
-        });
-
-        console.log(
-            `[PLAY] SaveTube: audio listo (${(size / MB).toFixed(2)} MB)`
-        );
-
-        return {
-            path: file,
-            bytes: size,
-            refs: 0,
-            evicted: false
-        };
-
-    } catch (error) {
-        unlinkQuietly(file);
-
-        if (error instanceof YaeMediaError && error.status === 429) {
-            const until =
-                Date.now() +
-                Math.max(15, error.retrySeconds ?? 30) * 1000;
-
-            saveTubeState.until = Math.max(saveTubeState.until, until);
+            if (body.length >= 4096) break
         }
 
-        throw error;
-    }
-}
+        let error = `Stellar HTTP ${response.status}`
 
-async function acquireAudio(videoId: string): Promise<AudioFile> {
-    const saved = audioCache.get(videoId);
-
-    if (saved && !saved.evicted) {
-        saved.refs++;
-        return saved;
-    }
-
-    let pending = inflight.get(videoId);
-
-    if (!pending) {
-        if (queue.size >= 20) {
-            throw new YaeMediaError('BOT_QUEUE_FULL', '⏳ El bot tiene demasiadas descargas pendientes. Inténtalo más tarde.');
-        }
-
-        const job = queue.add(async () => {
-            const audio = await fetchAudio(videoId);
-            const entry = inflight.get(videoId)!;
-
-            audio.refs = entry.waiters;
-            entry.file = audio;
-
-            if (audio.bytes <= MAX_CACHE_BYTES) {
-                audioCache.set(videoId, audio);
-            } else {
-                audio.evicted = true;
-            }
-
-            return audio;
-        }) as Promise<AudioFile>;
-
-        pending = {
-            waiters: 0,
-            promise: job
-        };
-
-        inflight.set(videoId, pending);
-
-        void job.then(
-            () => inflight.delete(videoId),
-            () => inflight.delete(videoId)
-        );
-    }
-
-    if (pending.file) {
-        pending.file.refs++;
-    } else {
-        pending.waiters++;
-    }
-
-    return pending.promise;
-}
-
-function releaseAudio(audio: AudioFile): void {
-    audio.refs = Math.max(0, audio.refs - 1);
-
-    if (audio.evicted && audio.refs === 0) {
-        unlinkQuietly(audio.path);
-    }
-}
-
-async function withDeadline<T>(
-    promise: Promise<T>,
-    ms: number,
-    fallback: T
-): Promise<T> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-
-    const deadline = new Promise<T>(resolve => {
-        timer = setTimeout(
-            () => resolve(fallback),
-            ms
-        );
-
-        timer.unref?.();
-    });
-
-    try {
-        return await Promise.race([
-            promise,
-            deadline
-        ]);
-    } finally {
-        if (timer) clearTimeout(timer);
-    }
-}
-
-async function findVideo(query: string): Promise<VideoInfo | null> {
-    const id = getVideoId(query);
-
-    const cacheKey = id
-        ? `id:${id}`
-        : `q:${query.toLowerCase().replace(/\s+/g, ' ')}`;
-
-    const cached = searchCache.get(cacheKey);
-
-    if (cached) return cached;
-
-    const fallback: VideoInfo | null = id
-        ? {
-            videoId: id,
-            title: 'YouTube Audio',
-            thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`
-        }
-        : null;
-
-    let job = searchInflight.get(cacheKey);
-
-    if (!job && searchInflight.size < 40) {
-        job = (async () => {
-            let video: VideoInfo | null;
-
-            if (id) {
-                const result = await ytsearch({
-                    videoId: id
-                });
-
-                video = result?.videoId
-                    ? result as VideoInfo
-                    : null;
-            } else {
-                const result = await ytsearch(query);
-
-                video =
-                    result.videos?.[0] as VideoInfo ||
-                    null;
-            }
-
-            if (video) {
-                searchCache.set(cacheKey, video);
-
-                searchCache.set(
-                    `id:${video.videoId}`,
-                    video
-                );
-            }
-
-            return video;
-        })();
-
-        searchInflight.set(cacheKey, job);
-
-        const clear = () => {
-            if (searchInflight.get(cacheKey) === job) {
-                searchInflight.delete(cacheKey);
-            }
-        };
-
-        const timeout = setTimeout(clear, 15_000);
-
-        timeout.unref?.();
-
-        void job.then(
-            () => {
-                clearTimeout(timeout);
-                clear();
-            },
-            () => {
-                clearTimeout(timeout);
-                clear();
-            }
-        );
-    }
-
-    if (!job) return fallback;
-
-    return (
-        await withDeadline(
-            job.catch(() => null),
-            id ? 1500 : 12_000,
-            fallback
-        )
-    ) || fallback;
-}
-
-const thumbnailInflight =
-    new Map<string, Promise<Buffer | null>>();
-
-async function getThumbnail(videoId: string): Promise<Buffer | null> {
-    const cached = thumbnails.get(videoId);
-
-    if (cached) return cached;
-
-    const pending = thumbnailInflight.get(videoId);
-
-    if (pending) return pending;
-
-    if (thumbnailInflight.size >= 30) {
-        return null;
-    }
-
-    const job = (async () => {
         try {
-            const response = await client.get(
-                `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-                {
-                    responseType: 'arraybuffer',
-                    timeout: 2500,
-                    signal: AbortSignal.timeout(2500),
-                    maxContentLength: 512 * 1024,
-                    maxRedirects: 0,
-                    headers: {
-                        Accept: 'image/jpeg'
-                    }
-                }
-            );
-
-            if (
-                !String(
-                    response.headers['content-type'] || ''
-                ).startsWith('image/')
-            ) return null;
-
-            const image = Buffer.from(response.data);
-
-            if (!image.length) return null;
-
-            thumbnails.set(videoId, image);
-
-            return image;
-
+            const json = JSON.parse(body)
+            error = json.error || json.message || error
         } catch {
-            return null;
+            if (type.includes('html')) {
+                error = 'Stellar devolvió HTML en lugar de audio'
+            }
         }
-    })();
 
-    thumbnailInflight.set(videoId, job);
+        throw new Error(error)
+    }
+
+    const length = Number(response.headers['content-length'] || 0)
+
+    if (length > MAX_SIZE) {
+        response.data.destroy()
+        throw new Error('El audio supera los 40 MB')
+    }
+
+    let size = 0
+
+    const limiter = new Transform({
+        transform(chunk, encoding, callback) {
+            size += chunk.length
+
+            if (size > MAX_SIZE) {
+                return callback(new Error('El audio supera los 40 MB'))
+            }
+
+            callback(null, chunk)
+        }
+    })
+
+    await pipeline(
+        response.data,
+        limiter,
+        createWriteStream(file)
+    )
+
+    if (size < 1024) {
+        throw new Error('Stellar entregó un archivo vacío o inválido')
+    }
+
+    if (length && !response.headers['content-encoding'] && size !== length) {
+        throw new Error('Descarga incompleta')
+    }
+
+    const handle = await fs.open(file, 'r')
+    const buffer = Buffer.alloc(32)
 
     try {
-        return await job;
+        await handle.read(buffer, 0, buffer.length, 0)
     } finally {
-        thumbnailInflight.delete(videoId);
+        await handle.close()
+    }
+
+    const isM4A = buffer.toString('ascii', 4, 8) === 'ftyp'
+
+    const isMP3 =
+        buffer.toString('ascii', 0, 3) === 'ID3' ||
+        (buffer[0] === 0xff && (buffer[1] & 0xe0) === 0xe0)
+
+    if (!isM4A && !isMP3) {
+        throw new Error('Stellar no entregó un audio válido')
+    }
+
+    console.log(
+        `[PLAY] Stellar: descarga completada (${(size / 1024 / 1024).toFixed(2)} MB)`
+    )
+
+    return {
+        mimetype: isM4A ? 'audio/mp4' : 'audio/mpeg',
+        extension: isM4A ? 'm4a' : 'mp3'
     }
 }
 
@@ -589,62 +175,65 @@ export default async function (
     db: any,
     rawMessage?: any
 ) {
-    const text = (extra.args || []).join(' ').trim();
+    const text = (extra.args || []).join(' ').trim()
 
     if (!text) {
         return msg.reply(
             `🍓 𝙴𝚂𝙲𝚁𝙸𝙱𝙴 𝙴𝙻 𝙽𝙾𝙼𝙱𝚁𝙴 𝙾 𝚄𝚁𝙻 𝙳𝙴 𝙻𝙰 𝙲𝙰𝙽𝙲𝙸Ó𝙽\n\n` +
             `𝙴𝙹𝙴𝙼𝙿𝙻𝙾\n` +
             `> ${global.prefix[0]}play Oh Klahoma`
-        );
+        )
     }
 
-    if (text.length > 300) {
-        return msg.reply(
-            '🍥 Escribe un nombre o URL de YouTube más corto.'
-        );
+    const key = `${msg.from}:${msg.sender}:${text.toLowerCase()}`
+
+    if (processing.has(key)) {
+        return msg.reply('🍥 Esta descarga ya está en proceso.')
     }
 
-    let audio: AudioFile | undefined;
-    let job: Promise<AudioFile> | undefined;
-    let thumbJob: Promise<Buffer | null> | undefined;
-    let sending = false;
-    let finished = false;
+    processing.add(key)
+
+    const file = join(tmpdir(), `${randomUUID()}.audio`)
+    const quoted = rawMessage ?? msg
 
     try {
-        const id = getVideoId(text);
+        const directId = getVideoId(text)
 
-        if (id) {
-            job = acquireAudio(id);
-            void job.catch(() => {});
+        let video: any
 
-            thumbJob = getThumbnail(id);
+        if (directId) {
+            const results = await searchVideo(directId).catch(() => [])
+
+            video = results.find(
+                (item: any) => getVideoId(item.url || '') === directId
+            ) || {
+                title: 'YouTube Audio',
+                url: `https://youtu.be/${directId}`
+            }
+        } else {
+            const results = await searchVideo(text)
+
+            video = results[0]
         }
 
-        const video = await findVideo(text);
-
-        if (!video?.videoId) {
+        if (!video) {
             return msg.reply(
-                `🍥 𝙽𝙾 𝙴𝙽𝙲𝙾𝙽𝚃𝚁É 𝚅Í𝙳𝙴𝙾𝚂 𝙿𝙰𝚁𝙰 𝙴𝚂𝙰 𝙱Ú𝚂𝚀𝚄𝙴𝙳𝙰 ❀`
-            );
+                '🍥 𝙽𝙾 𝙴𝙽𝙲𝙾𝙽𝚃𝚁É 𝚅Í𝙳𝙴𝙾𝚂 𝙿𝙰𝚁𝙰 𝙴𝚂𝙰 𝙱Ú𝚂𝚀𝚄𝙴𝙳𝙰 ❀'
+            )
         }
 
-        job ??= acquireAudio(video.videoId);
+        const videoId = directId || getVideoId(video.url || '')
 
-        void job.catch(() => {});
+        if (!videoId) {
+            throw new Error('No se pudo obtener el ID del video')
+        }
 
-        thumbJob ??= getThumbnail(video.videoId);
-
-        const title =
-            video.title || 'YouTube Audio';
-
-        const channel =
-            video.author?.name || 'Desconocido';
-
-        const views =
-            typeof video.views === 'number'
-                ? video.views.toLocaleString('es-CO')
-                : 'N/A';
+        const url = `https://www.youtube.com/watch?v=${videoId}`
+        const title = video.title || 'YouTube Audio'
+        const channel = video.autor || video.author?.name || 'Desconocido'
+        const duration = video.duration || video.duracion || video.timestamp || 'N/A'
+        const views = video.views || video.vistas || 'N/A'
+        const thumbnail = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`
 
         const infoText =
             `ᅟㅤ 𓈒    |꛱ ᷼ |꛱ ᷼ |ㅤֵㅤ  ̄ 𐇽 🍓 ㅤ࣫ㅤ|꛱ ᷼ |꛱ ᷼ |ㅤ 𓈒\n\n` +
@@ -654,47 +243,47 @@ export default async function (
             `🪷 𝚃Í𝚃𝚄𝙻𝙾 ── ${title}\n` +
             `🍥 𝙲𝙰𝙽𝙰𝙻 ── ${channel}\n` +
             `🪷 𝚅𝙸𝚂𝚃𝙰𝚂 ── ${views}\n` +
-            `🍥 𝙳𝚄𝚁𝙰𝙲𝙸Ó𝙽 ── ${video.timestamp || 'N/A'}\n` +
-            `🪷 𝙵𝙾𝚁𝙼𝙰𝚃𝙾 ── MP3\n\n` +
+            `🍥 𝙳𝚄𝚁𝙰𝙲𝙸Ó𝙽 ── ${duration}\n` +
+            `🪷 𝙵𝙾𝚁𝙼𝙰𝚃𝙾 ── AUDIO\n\n` +
             `𝙳𝙴𝚂𝙲𝙰𝚁𝙶𝙰𝙽𝙳𝙾 𝙰𝚄𝙳𝙸𝙾...\n\n` +
-            `ꨄ︎ ${global.nmcreador}`;
+            `ꨄ︎ ${global.nmcreador}`
 
-        const quoted = rawMessage ?? msg;
-        void sendYaePreview(sock, msg, quoted, infoText, thumbJob, () => sending || finished);
+        void sock.sendMessage(
+            msg.from,
+            {
+                image: { url: thumbnail },
+                caption: infoText
+            },
+            { quoted }
+        ).catch(() => msg.reply(infoText)).catch(() => {})
 
-        audio = await job;
-        sending = true;
+        console.log(`[PLAY] Descargando desde Stellar: ${url}`)
+
+        const audio = await downloadAudio(url, file)
+
         await sock.sendMessage(
             msg.from,
             {
-                audio: {
-                    url: audio.path
-                },
-                mimetype: 'audio/mpeg',
-                fileName: `${cleanTitle(audio.title || title)}.mp3`,
+                audio: { url: file },
+                mimetype: audio.mimetype,
+                fileName: `${cleanTitle(title)}.${audio.extension}`,
                 ptt: false
             },
-            { quoted, mediaUploadTimeoutMs: WHATSAPP_UPLOAD_TIMEOUT_MS }
-        );
+            {
+                quoted,
+                mediaUploadTimeoutMs: 120000
+            }
+        )
 
     } catch (error: any) {
-        finished = true;
-        console.error(
-            sending ? '[PLAY] Fallo al enviar a WhatsApp:' : '[PLAY] Fallo de descarga:',
-            errorText(error)
-        );
+        console.error('[PLAY] Stellar:', error.message)
 
-        await msg.reply(describeYaeMediaError(error, sending, 'mp3')).catch(() => {});
+        await msg.reply(
+            `🍥 No se pudo descargar o enviar el audio.\n\n${error.message}`
+        )
 
     } finally {
-        finished = true;
-        if (audio) {
-            releaseAudio(audio);
-        } else if (job) {
-            void job.then(
-                releaseAudio,
-                () => {}
-            );
-        }
+        processing.delete(key)
+        await fs.unlink(file).catch(() => {})
     }
 }
