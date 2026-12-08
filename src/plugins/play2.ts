@@ -1,205 +1,290 @@
-import ytsearch from 'yt-search';
-import axios from 'axios';
-import { createWriteStream, promises as fs } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { Transform } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
-import {
-    describeYaeMediaError, MAX_YAE_MEDIA_BYTES, sendYaePreview,
-    WHATSAPP_UPLOAD_TIMEOUT_MS, withYaeDownload, YaeMediaError
-} from '../lib/yae-media.ts';
+import axios from 'axios'
+import { randomUUID } from 'node:crypto'
+import { createWriteStream, promises as fs } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Transform } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 
-export const command = ['play2', 'mp4', 'ytmp4', 'ytvideo', 'playvideo'];
-export const category = 'descargas';
-export const description = 'Busca y descarga videos de YouTube en formato MP4.';
-const YOUTUBE_ID = /^[a-zA-Z0-9_-]{11}$/;
-const YOUTUBE_LINK = /^(?:https?:\/\/)?(?:(?:www\.|m\.|music\.)?youtube\.com|youtu\.be|www\.youtu\.be|(?:www\.)?youtube-nocookie\.com)\//i;
-const processing = new Set<string>();
+export const command = ['play2', 'mp4', 'ytmp4', 'ytvideo', 'playvideo']
+export const category = 'descargas'
+export const description = 'Busca y descarga videos de YouTube en formato MP4.'
 
-const cleanTitle = (title: string) => {
+const API = 'https://stellarwa.xyz/youtube'
+const MAX_SIZE = 40 * 1024 * 1024
+const processing = new Set<string>()
+
+const headers = {
+    'User-Agent': 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36',
+    Referer: 'https://stellarwa.xyz/youtube',
+    Accept: '*/*'
+}
+
+function getVideoId(input: string): string | null {
+    const match = input.match(
+        /(?:youtube\.com\/(?:watch\?.*?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})/i
+    )
+
+    return match?.[1] || null
+}
+
+function cleanTitle(title: string) {
     return title
         .replace(/[\\/:*?"<>|]/g, '')
-        .replace(/\s+/g, ' ')
         .trim()
-        .slice(0, 100) || 'YouTube Video';
-};
-
-function extractVideoId(input: string): string | null {
-    if (YOUTUBE_ID.test(input)) return input;
-    if (!YOUTUBE_LINK.test(input)) return null;
-
-    try {
-        const url = new URL(/^https?:\/\//i.test(input) ? input : 'https://' + input);
-        const id = /^(www\.)?youtu\.be$/.test(url.hostname)
-            ? url.pathname.split('/')[1]
-            : url.searchParams.get('v') || url.pathname.match(/^\/(?:shorts|live|embed|v)\/([\w-]{11})(?:\/|$)/)?.[1];
-
-        return id && YOUTUBE_ID.test(id) ? id : null;
-    } catch {
-        return null;
-    }
+        .slice(0, 150) || 'YouTube Video'
 }
 
-async function readVideoInfo<T>(request: Promise<T>, timeout: number): Promise<T | null> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-        return await Promise.race([
-            request.catch(() => null),
-            new Promise<null>(resolve => {
-                timer = setTimeout(() => resolve(null), timeout);
-                timer.unref?.();
-            })
-        ]);
-    } finally {
-        clearTimeout(timer);
+async function searchVideo(query: string) {
+    const { data, status } = await axios.get(`${API}/search`, {
+        params: { query },
+        headers,
+        timeout: 20000,
+        validateStatus: () => true
+    })
+
+    console.log(`[PLAY2] Stellar Search: HTTP ${status}`)
+
+    if (status !== 200) {
+        throw new Error(`Stellar Search HTTP ${status}`)
     }
+
+    if (!data?.status || !Array.isArray(data.result)) {
+        throw new Error(data?.error || 'Respuesta de búsqueda inválida')
+    }
+
+    return data.result
 }
 
-async function getThumbnail(videoId: string): Promise<Buffer | null> {
-    try {
-        const response = await axios.get(`https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`, {
-            responseType: 'arraybuffer',
-            timeout: 2500,
-            signal: AbortSignal.timeout(2500),
-            maxContentLength: 512 * 1024,
-            maxRedirects: 0
-        });
-        return String(response.headers['content-type']).startsWith('image/') ? Buffer.from(response.data) : null;
-    } catch {
-        return null;
-    }
-}
+async function downloadVideo(url: string, file: string) {
+    const response = await axios.get(API, {
+        params: {
+            format: 'mp4',
+            url
+        },
+        headers,
+        responseType: 'stream',
+        timeout: 180000,
+        signal: AbortSignal.timeout(300000),
+        maxRedirects: 5,
+        validateStatus: () => true
+    })
 
-async function downloadVideo(videoId: string, file: string): Promise<void> {
-    await withYaeDownload(axios, 'mp4', videoId, async (response, signal) => {
-        const type = String(response.headers['content-type'] || '').toLowerCase();
-        const length = Number(response.headers['content-length'] || 0);
-        const invalid = new YaeMediaError('INVALID_MP4', '⚠️ La API no devolvió un archivo MP4 válido.');
-        const oversized = new YaeMediaError('SIZE_LIMIT', '⚠️ El video supera el límite de 40 MB.');
-        if (length > MAX_YAE_MEDIA_BYTES) throw oversized;
-        if (!/^video\/mp4(?:\s*;|$)/.test(type)) throw invalid;
+    const type = String(
+        response.headers['content-type'] || ''
+    ).toLowerCase()
 
-        let size = 0;
-        const limiter = new Transform({
-            transform(chunk: Buffer, _encoding, callback) {
-                size += chunk.length;
-                if (size > MAX_YAE_MEDIA_BYTES) callback(oversized);
-                else callback(null, chunk);
-            }
-        });
-        await pipeline(response.data, limiter, createWriteStream(file, { flags: 'wx' }), { signal });
+    console.log(`[PLAY2] Stellar: HTTP ${response.status}`)
+    console.log(`[PLAY2] Content-Type: ${type}`)
 
-        if (size < 8 || (length && !response.headers['content-encoding'] && size !== length)) {
-            throw new YaeMediaError('INCOMPLETE_MP4', '⚠️ La API entregó un video incompleto.');
+    if (
+        response.status !== 200 ||
+        type.includes('json') ||
+        type.includes('html') ||
+        type.startsWith('audio/')
+    ) {
+        let body = ''
+
+        for await (const chunk of response.data) {
+            body += chunk.toString()
+
+            if (body.length >= 4096) break
         }
 
-        const handle = await fs.open(file, 'r');
+        let error = `Stellar HTTP ${response.status}`
+
         try {
-            const header = Buffer.alloc(8);
-            const { bytesRead } = await handle.read(header, 0, header.length, 0);
-            if (bytesRead !== header.length || header.toString('ascii', 4) !== 'ftyp') throw invalid;
-        } finally {
-            await handle.close();
+            const json = JSON.parse(body)
+            error = json.error || json.message || error
+        } catch {
+            if (type.includes('html')) {
+                error = 'Stellar devolvió HTML en lugar de video'
+            } else if (type.startsWith('audio/')) {
+                error = 'Stellar devolvió audio en lugar de video'
+            }
         }
-    });
+
+        throw new Error(error)
+    }
+
+    const length = Number(response.headers['content-length'] || 0)
+    const expected = Number(response.headers['x-expected-bytes'] || 0)
+
+    if (length > MAX_SIZE || expected > MAX_SIZE) {
+        response.data.destroy()
+        throw new Error('El video supera los 40 MB')
+    }
+
+    let size = 0
+
+    const limiter = new Transform({
+        transform(chunk, encoding, callback) {
+            size += chunk.length
+
+            if (size > MAX_SIZE) {
+                return callback(new Error('El video supera los 40 MB'))
+            }
+
+            callback(null, chunk)
+        }
+    })
+
+    await pipeline(
+        response.data,
+        limiter,
+        createWriteStream(file)
+    )
+
+    if (size < 1024) {
+        throw new Error('Stellar entregó un archivo vacío o inválido')
+    }
+
+    if (
+        length &&
+        !response.headers['content-encoding'] &&
+        size !== length
+    ) {
+        throw new Error('Descarga incompleta')
+    }
+
+    const handle = await fs.open(file, 'r')
+    const buffer = Buffer.alloc(32)
+
+    try {
+        await handle.read(buffer, 0, buffer.length, 0)
+    } finally {
+        await handle.close()
+    }
+
+    const isMP4 = buffer.toString('ascii', 4, 8) === 'ftyp'
+
+    if (!isMP4) {
+        throw new Error('Stellar no entregó un archivo MP4 válido')
+    }
+
+    console.log(
+        `[PLAY2] Stellar: descarga completada (${(size / 1024 / 1024).toFixed(2)} MB)`
+    )
 }
 
-export default async function (sock: any, msg: any, extra: any, db: any, rawMessage?: any) {
-    const text = (extra.args || []).join(' ').trim();
+export default async function (
+    sock: any,
+    msg: any,
+    extra: any,
+    db: any,
+    rawMessage?: any
+) {
+    const text = (extra.args || []).join(' ').trim()
 
     if (!text) {
         return msg.reply(
             `🍓 𝙴𝚂𝙲𝚁𝙸𝙱𝙴 𝙴𝙻 𝙽𝙾𝙼𝙱𝚁𝙴 𝙾 𝚄𝚁𝙻 𝙳𝙴𝙻 𝚅Í𝙳𝙴𝙾\n\n` +
             `𝙴𝙹𝙴𝙼𝙿𝙻𝙾\n` +
             `> ${global.prefix[0]}play2 Oh Klahoma`
-        );
+        )
     }
 
-    if (text.length > 300) {
-        return msg.reply('🍥 Escribe un nombre o URL de YouTube más corto.');
+    const key = `${msg.from}:${msg.sender}:${text.toLowerCase()}`
+
+    if (processing.has(key)) {
+        return msg.reply(
+            '🍥 𝙴𝚂𝚃𝙰 𝙳𝙴𝚂𝙲𝙰𝚁𝙶𝙰 𝚈𝙰 𝙴𝚂𝚃Á 𝙴𝙽 𝙿𝚁𝙾𝙲𝙴𝚂𝙾 ❀'
+        )
     }
 
-    const directId = extractVideoId(text);
-    const requestKey = directId ? 'id:' + directId : 'q:' + text.toLowerCase();
+    processing.add(key)
 
-    if (processing.has(requestKey)) {
-        return msg.reply(`𝙴𝚂𝚃𝙰 𝙳𝙴𝚂𝙲𝙰𝚁𝙶𝙰 𝚈𝙰 𝙴𝚂𝚃Á 𝙴𝙽 𝙿𝚁𝙾𝙲𝙴𝚂𝙾 ❀`);
-    }
-
-    processing.add(requestKey);
-    let directory: string | undefined;
-    let download: Promise<void> | undefined;
-    let sending = false;
-    let finished = false;
+    const file = join(tmpdir(), `${randomUUID()}.mp4`)
+    const quoted = rawMessage ?? msg
 
     try {
-        let videoId = directId;
-        let searchData: any = null;
+        const directId = getVideoId(text)
 
-        if (!videoId) {
-            if (YOUTUBE_LINK.test(text)) {
-                return msg.reply(`🍥 𝙴𝙻 𝙴𝙽𝙻𝙰𝙲𝙴 𝙳𝙴 𝚈𝙾𝚄𝚃𝚄𝙱𝙴 𝙽𝙾 𝙴𝚂 𝚅Á𝙻𝙸𝙳𝙾 ❀`);
-            }
+        let video: any
 
-            const result = await readVideoInfo(ytsearch(text), 12_000);
-            if (!result) return msg.reply('⚠️ La búsqueda no respondió. Prueba con el enlace directo del video.');
-            searchData = result.videos?.[0];
-            if (!searchData) {
-                return msg.reply(`🍥 𝙽𝙾 𝙴𝙽𝙲𝙾𝙽𝚃𝚁É 𝚅Í𝙳𝙴𝙾𝚂 𝙿𝙰𝚁𝙰 𝙴𝚂𝙰 𝙱Ú𝚂𝚀𝚄𝙴𝙳𝙰 ❀`);
+        if (directId) {
+            const results = await searchVideo(directId).catch(() => [])
+
+            video = results.find(
+                (item: any) => getVideoId(item.url || '') === directId
+            ) || {
+                title: 'YouTube Video',
+                url: `https://youtu.be/${directId}`
             }
-            videoId = extractVideoId(searchData.videoId || searchData.url || '');
+        } else {
+            const results = await searchVideo(text)
+
+            video = results[0]
         }
 
-        if (!videoId) {
-            return msg.reply(`⚠︎ 𝙽𝙾 𝙿𝚄𝙳𝙴 𝙾𝙱𝚃𝙴𝙽𝙴𝚁 𝙴𝙻 𝙸𝙳 𝙳𝙴𝙻 𝚅Í𝙳𝙴𝙾`);
+        if (!video) {
+            return msg.reply(
+                '🍥 𝙽𝙾 𝙴𝙽𝙲𝙾𝙽𝚃𝚁É 𝚅Í𝙳𝙴𝙾𝚂 𝙿𝙰𝚁𝙰 𝙴𝚂𝙰 𝙱Ú𝚂𝚀𝚄𝙴𝙳𝙰 ❀'
+            )
         }
 
-        directory = await fs.mkdtemp(join(tmpdir(), 'yae-play2-'));
-        const file = join(directory, videoId + '.mp4');
-        download = downloadVideo(videoId, file);
-        void download.catch(() => {});
+        const videoId = directId || getVideoId(video.url || '')
 
-        const thumbnail = getThumbnail(videoId);
-        searchData ??= await readVideoInfo(ytsearch({ videoId }), 2500);
+        if (!videoId) {
+            throw new Error('No se pudo obtener el ID del video')
+        }
 
-        const quickTitle = searchData?.title || 'YouTube Video';
-        const quickAuthor = searchData?.author?.name || 'Desconocido';
+        const url = `https://www.youtube.com/watch?v=${videoId}`
+        const title = video.title || 'YouTube Video'
+        const channel = video.autor || video.author?.name || 'Desconocido'
+        const duration = video.duration || video.duracion || video.timestamp || 'N/A'
+        const views = video.views || video.vistas || 'N/A'
+        const thumbnail = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`
 
-        const quickInfo =
+        const infoText =
             `ᅟㅤ 𓈒    |꛱ ᷼ |꛱ ᷼ |ㅤֵㅤ  ̄ 𐇽 🍓 ㅤ࣫ㅤ|꛱ ᷼ |꛱ ᷼ |ㅤ 𓈒\n\n` +
             `${global.namebot}\n` +
             `𐴲੭  ˙ 𓂃  🍥  𓂃  ˙\n\n` +
             `🍓͜ᩧ𑂳ᰍ  𝚈𝙾𝚄𝚃𝚄𝙱𝙴 𝚅𝙸𝙳𝙴𝙾\n\n` +
-            `🪷 𝚃Í𝚃𝚄𝙻𝙾 ── ${quickTitle}\n` +
-            `🍥 𝙰𝚄𝚃𝙾𝚁 ── ${quickAuthor}\n` +
+            `🪷 𝚃Í𝚃𝚄𝙻𝙾 ── ${title}\n` +
+            `🍥 𝙰𝚄𝚃𝙾𝚁 ── ${channel}\n` +
+            `🪷 𝚅𝙸𝚂𝚃𝙰𝚂 ── ${views}\n` +
+            `🍥 𝙳𝚄𝚁𝙰𝙲𝙸Ó𝙽 ── ${duration}\n` +
             `📺 𝙵𝙾𝚁𝙼𝙰𝚃𝙾 ── MP4\n\n` +
             `𝙳𝙴𝚂𝙲𝙰𝚁𝙶𝙰𝙽𝙳𝙾 𝚅Í𝙳𝙴𝙾...\n\n` +
-            `ꨄ︎ ${global.nmcreador}`;
+            `ꨄ︎ ${global.nmcreador}`
 
-        const quoted = rawMessage ?? msg;
-        void sendYaePreview(sock, msg, quoted, quickInfo, thumbnail, () => sending || finished);
+        void sock.sendMessage(
+            msg.from,
+            {
+                image: { url: thumbnail },
+                caption: infoText
+            },
+            { quoted }
+        ).catch(() => msg.reply(infoText)).catch(() => {})
 
-        await download;
-        sending = true;
+        console.log(`[PLAY2] Descargando desde Stellar: ${url}`)
+
+        await downloadVideo(url, file)
+
         await sock.sendMessage(
             msg.from,
             {
                 video: { url: file },
                 mimetype: 'video/mp4',
-                fileName: `${cleanTitle(quickTitle)}.mp4`,
-                caption: quickTitle
+                fileName: `${cleanTitle(title)}.mp4`,
+                caption: title
             },
-            { quoted, mediaUploadTimeoutMs: WHATSAPP_UPLOAD_TIMEOUT_MS }
-        );
+            {
+                quoted,
+                mediaUploadTimeoutMs: 180000
+            }
+        )
+
     } catch (error: any) {
-        finished = true;
-        console.error(sending ? '[PLAY2] Fallo al enviar a WhatsApp:' : '[PLAY2] Fallo de descarga:', error?.code || error?.name || 'Error');
-        await msg.reply(describeYaeMediaError(error, sending, 'mp4')).catch(() => {});
+        console.error('[PLAY2] Stellar:', error.message)
+
+        await msg.reply(
+            `🍥 No se pudo descargar o enviar el video.\n\n${error.message}`
+        )
+
     } finally {
-        finished = true;
-        processing.delete(requestKey);
-        if (download) await download.catch(() => {});
-        if (directory) await fs.rm(directory, { recursive: true, force: true }).catch(() => {});
+        processing.delete(key)
+        await fs.unlink(file).catch(() => {})
     }
 }
