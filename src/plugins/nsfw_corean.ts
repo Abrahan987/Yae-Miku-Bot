@@ -9,7 +9,7 @@ export default async function (sock: any, msg: any) {
         await sendNsfwMedia(
             sock,
             msg,
-            'https://api.delirius.online/nsfw/corean',
+            'https://yae-media-api.onrender.com/nsfw?categoria=coreanas',
             '🔞 Aquí tenés a tu coreana 🔥'
         );
     } catch (error: any) {
