@@ -9,7 +9,7 @@ export default async function (sock: any, msg: any) {
         await sendNsfwMedia(
             sock,
             msg,
-            'https://api.delirius.online/nsfw/tiktok',
+            'https://yae-media-api.onrender.com/nsfw?categoria=tiktoknsfw',
             '🔞 Aquí tenés tu video hot de TikTok 🔥'
         );
     } catch (error: any) {
