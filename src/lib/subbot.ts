@@ -85,6 +85,27 @@ function cleanJid(jid: string = ''): string {
     return jid.replace(/:\d+/, '').split('@')[0];
 }
 
+async function followMainChannel(sock: any, phone: string): Promise<void> {
+    const channelJid = String((global as any).rcanal || '').trim();
+
+    if (!channelJid) return;
+    if (!channelJid.endsWith('@newsletter')) {
+        console.error(`[SUBBOT ${phone} CHANNEL ERROR] JID de canal inválido: ${channelJid}`);
+        return;
+    }
+    if (typeof sock.newsletterFollow !== 'function') {
+        console.error(`[SUBBOT ${phone} CHANNEL ERROR] Baileys no tiene newsletterFollow.`);
+        return;
+    }
+
+    try {
+        await sock.newsletterFollow(channelJid);
+        console.log(`[SUBBOT ${phone}] Siguiendo el canal ${channelJid}`);
+    } catch (error) {
+        console.error(`[SUBBOT ${phone} CHANNEL FOLLOW ERROR]`, error);
+    }
+}
+
 async function getVersion(): Promise<any> {
     const liveVersion = await fetchLatestWaWebVersion();
     if (liveVersion.isLatest) return liveVersion.version;
@@ -255,6 +276,7 @@ export async function startSubBot(config: SubBotConfig): Promise<void> {
                 pendingBots.delete(phone);
                 activeBots.set(phone, sock);
                 console.log(`[SUB-BOT] Conectado: ${cleanJid(sock.user?.id)}`);
+                void followMainChannel(sock, phone);
 
                 try {
                     const ownerJid = mainMsg?.key?.participant || mainMsg?.sender || mainMsg?.from || '';
