@@ -438,10 +438,15 @@ async function makeAudioSticker(sock: any, msg: any, files: string[], packname: 
     await sock.relayMessage(msg.chat || msg.from, { stickerMessage }, {});
 }
 
-async function downloadBrat(text: string, endpoint: string): Promise<{ buffer: Buffer; ext: string; animated: boolean }> {
-    const url = new URL(`https://api.delirius.online/canvas/${endpoint}`);
+type BratEndpoint = 'brat' | 'bratv' | 'bratanime';
+
+async function downloadBrat(text: string, endpoint: BratEndpoint): Promise<{ buffer: Buffer; ext: string }> {
+    const fromYae = endpoint !== 'bratanime';
+    const url = fromYae
+        ? new URL(`/${endpoint}`, 'https://yae-media-api.onrender.com')
+        : new URL('https://api.delirius.online/canvas/bratanime');
     url.searchParams.set('text', text);
-    const response = await fetch(url, { signal: AbortSignal.timeout(60000) });
+    const response = await fetch(url, { signal: AbortSignal.timeout(fromYae ? 90_000 : 60_000) });
     if (!response.ok) throw new Error(`La API respondió con HTTP ${response.status}`);
     if (!response.body) throw new Error('La API no devolvió contenido');
     const limit = 10 * 1024 * 1024;
@@ -454,11 +459,9 @@ async function downloadBrat(text: string, endpoint: string): Promise<{ buffer: B
     }
     const buffer = Buffer.concat(chunks);
     const type = await fileTypeFromBuffer(buffer);
-    const allowed = endpoint === 'bratvideo'
-        ? ['video/mp4', 'video/webm', 'image/gif', 'image/webp']
-        : ['image/png', 'image/jpeg', 'image/webp'];
+    const allowed = fromYae ? ['image/webp'] : ['image/png', 'image/jpeg', 'image/webp'];
     if (!type || !allowed.includes(type.mime)) throw new Error('La API no devolvió un formato multimedia compatible');
-    return { buffer, ext: type.ext, animated: endpoint === 'bratvideo' };
+    return { buffer, ext: type.ext };
 }
 
 async function makeSticker(buffer: Buffer, ext: string, animated: boolean, shape: string | undefined, effects: string[], packname: string, author: string, files: string[]): Promise<Buffer> {
@@ -478,26 +481,29 @@ export default async function (sock: any, msg: any, extra: any) {
     const args: string[] = extra.args || [];
     const prefix = (global as any).prefix?.[0] || '.';
     const files: string[] = [];
+    const bratCommand = String(extra.command || '').toLowerCase();
+    const bratEndpoint = bratCommand === 'bratvideo' ? 'bratv' : bratCommand;
 
     try {
         const nameBot = (global as any).namebot || 'Yae Miku Bot';
         const creador = (global as any).nmcreador || '';
         const userName = msg.pushName || 'Usuario';
 
-        const bratCommand = String(extra.command || '').toLowerCase();
         if (['stickeraudio', 'sa', 'audiosticker'].includes(bratCommand)) {
             await makeAudioSticker(sock, msg, files, nameBot, `Creador: ${creador}\nUsuario: ${userName}`);
             return;
         }
 
-        if (['brat', 'bratv', 'bratvideo', 'bratanime'].includes(bratCommand)) {
+        if (bratEndpoint === 'brat' || bratEndpoint === 'bratv' || bratEndpoint === 'bratanime') {
             const text = (typeof extra.rawArgs === 'string' ? extra.rawArgs : args.join(' ')).trim();
             if (!text) {
                 return msg.reply(`🪷 *BRAT*\n\n🍓 Escribe el texto para tu sticker.\n> ${prefix}${bratCommand} Hola Yae`);
             }
-            const endpoint = bratCommand === 'bratv' ? 'bratvideo' : bratCommand;
-            const media = await downloadBrat(text, endpoint);
-            const sticker = await makeSticker(media.buffer, media.ext, media.animated, undefined, [], nameBot, `Creador: ${creador}\nUsuario: ${userName}`, files);
+            const media = await downloadBrat(text, bratEndpoint);
+            const author = `Creador: ${creador}\nUsuario: ${userName}`;
+            const sticker = bratEndpoint === 'bratanime'
+                ? await makeSticker(media.buffer, media.ext, false, undefined, [], nameBot, author, files)
+                : await addExif(media.buffer, nameBot, author);
             await sock.sendMessage(msg.chat || msg.from, { sticker }, { quoted: msg });
             return;
         }
@@ -594,11 +600,13 @@ export default async function (sock: any, msg: any, extra: any) {
         if (error?.code === 'ENOSPC') {
             return msg.reply('⚠️ No hay suficiente espacio temporal para crear el sticker. Elimina archivos temporales del servidor o libera almacenamiento e inténtalo de nuevo.');
         }
-        const brat = ['brat', 'bratv', 'bratvideo', 'bratanime'].includes(String(extra.command || '').toLowerCase());
+        let help = '📌 Verifica que ffmpeg esté instalado.';
+        if (bratEndpoint === 'brat' || bratEndpoint === 'bratv') help = '📌 Comprueba que Yae Media API esté disponible.';
+        if (bratEndpoint === 'bratanime') help = '📌 Comprueba la API de Delirius y que ffmpeg esté instalado.';
         return msg.reply(
             `⚠️ *ERROR AL CREAR STICKER*\n\n` +
             `🍥 ${error?.message?.slice(0, 200) || 'Error desconocido'}\n\n` +
-            (brat ? '📌 Comprueba la API de Delirius y que ffmpeg esté instalado.' : '📌 Verifica que ffmpeg esté instalado.')
+            help
         );
     } finally {
         for (const f of files) {

@@ -9,7 +9,7 @@ export default async function (sock: any, msg: any) {
         await sendNsfwMedia(
             sock,
             msg,
-            'https://api.delirius.online/nsfw/boobs',
+            'https://yae-media-api.onrender.com/nsfw?categoria=tetas',
             '🔞 Aquí tenés tus tetas 🔥'
         );
     } catch (error: any) {

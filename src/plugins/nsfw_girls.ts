@@ -9,7 +9,7 @@ export default async function (sock: any, msg: any) {
         await sendNsfwMedia(
             sock,
             msg,
-            'https://api.delirius.online/nsfw/girls',
+            'https://yae-media-api.onrender.com/nsfw?categoria=girls',
             '🔞 Aquí tenés a tu girl 🔥'
         );
     } catch (error: any) {
