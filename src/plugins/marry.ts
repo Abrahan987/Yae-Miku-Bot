@@ -54,7 +54,6 @@ export default async function (sock: any, msg: any, extra: any) {
 
     try {
         const target = toNum(resolved.key || resolved.resolved);
-        const botNum = toNum(sock.user?.id);
 
         if (!target) {
             return sock.sendMessage(chatId, { text: deco('𝙼𝙰𝚁𝚁𝚈', '🪷 No pude identificar a esa persona.') }, { quoted: msg });
@@ -77,18 +76,6 @@ export default async function (sock: any, msg: any, extra: any) {
             return sock.sendMessage(
                 chatId,
                 { text: deco('𝙼𝙰𝚁𝚁𝚈', `🪷 @${target} ya está casado con @${theirPartner}.`), mentions: [toJid(target), toJid(theirPartner)] },
-                { quoted: msg }
-            );
-        }
-
-        if (target === botNum) {
-            marry(me, target);
-            return sock.sendMessage(
-                chatId,
-                {
-                    text: deco('𝙼𝙰𝚁𝚁𝚈', `💍 ¡Acepto! @${me} y yo ahora somos pareja.\n\n🪷 Usa ${p}divorce si quieres terminar.`),
-                    mentions: [toJid(me), toJid(target)]
-                },
                 { quoted: msg }
             );
         }
