@@ -62,9 +62,6 @@ export default async function (sock: any, msg: any, extra: any) {
         if (target === me) {
             return sock.sendMessage(chatId, { text: deco('𝙼𝙰𝚁𝚁𝚈', '🪷 No puedes casarte contigo mismo.') }, { quoted: msg });
         }
-        if (target === botNum) {
-            return sock.sendMessage(chatId, { text: deco('𝙼𝙰𝚁𝚁𝚈', '🪷 El bot no puede casarse, lo siento.') }, { quoted: msg });
-        }
 
         const myPartner = getPartner(me);
         if (myPartner) {
@@ -80,6 +77,18 @@ export default async function (sock: any, msg: any, extra: any) {
             return sock.sendMessage(
                 chatId,
                 { text: deco('𝙼𝙰𝚁𝚁𝚈', `🪷 @${target} ya está casado con @${theirPartner}.`), mentions: [toJid(target), toJid(theirPartner)] },
+                { quoted: msg }
+            );
+        }
+
+        if (target === botNum) {
+            marry(me, target);
+            return sock.sendMessage(
+                chatId,
+                {
+                    text: deco('𝙼𝙰𝚁𝚁𝚈', `💍 ¡Acepto! @${me} y yo ahora somos pareja.\n\n🪷 Usa ${p}divorce si quieres terminar.`),
+                    mentions: [toJid(me), toJid(target)]
+                },
                 { quoted: msg }
             );
         }
