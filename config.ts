@@ -1,7 +1,7 @@
 import { watchFile, unwatchFile } from 'fs';
 import { fileURLToPath } from 'url';
 
-global.owner = '573237649689';
+global.owner = '573002047987';
 global.nmcreador = '𝞯𝞯🪷 𝐀𝐁𝐑𝐀𝐇𝐀𝐍-𝐌 ˙';
 global.namebot = '𖫨𖫨🪷  𝐘𝐀𝐄 𝐌𝐈𝐊𝐔 𝗕𝗢𝗧˙ᰨᰍ';
 global.prefix = ['.', '#'];
