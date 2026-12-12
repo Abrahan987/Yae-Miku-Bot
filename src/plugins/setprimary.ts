@@ -46,7 +46,7 @@ export default async function (sock: any, msg: any, extra: any) {
         const actual = getPrimary(chatId);
         const primarySocket = findActivePrimarySocket(actual) || sock;
         const primaryName = actual
-            ? `@${displayUserName(`${actual}@s.whatsapp.net`, msg, primarySocket)}`
+            ? displayUserName(`${actual}@s.whatsapp.net`, msg, primarySocket)
             : 'Ninguno';
         return msg.reply(
             `🍓 Uso\n\n` +
@@ -85,7 +85,7 @@ export default async function (sock: any, msg: any, extra: any) {
         }
 
         if (getPrimary(chatId) === botNumber) {
-            return msg.reply(`🪷 @${botName} ya es el bot primario de este grupo.`);
+            return msg.reply(`🪷 ${botName} ya es el bot primario de este grupo.`);
         }
 
         setPrimary(chatId, botNumber);
@@ -95,7 +95,7 @@ export default async function (sock: any, msg: any, extra: any) {
             {
                 text:
                     `✅ *BOT PRIMARIO*\n\n` +
-                    `🪷 @${botName} ahora es el bot primario de este grupo.\n` +
+                    `🪷 ${botName} ahora es el bot primario de este grupo.\n` +
                     `📌 Solo él responderá a los comandos aquí.\n` +
                     `🔁 Si pierde su sesión, el siguiente bot activo que reciba actividad en el grupo tomará el relevo.`,
                 mentions: [`${botNumber}@s.whatsapp.net`]

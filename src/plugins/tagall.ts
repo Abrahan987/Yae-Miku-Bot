@@ -23,7 +23,7 @@ export default async function (sock: any, msg: any, extra: any) {
             `🍥 Miembros: ${jids.length}\n\n`;
 
         for (const p of participants) {
-            texto += `> @${displayUserName(p.id, msg, sock, p)}\n`;
+            texto += `> ${displayUserName(p.id, msg, sock, p)}\n`;
         }
 
         return sock.sendMessage(chatId, { text: texto, mentions: jids }, { quoted: msg });

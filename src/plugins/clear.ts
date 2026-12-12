@@ -31,7 +31,7 @@ export default async function (sock: any, msg: any, extra: any) {
 
         let texto = `🪷 *USUARIOS INACTIVOS*\n\n🍥 Total: ${inactivos.length}\n\n`;
         inactivos.forEach((p: any) => {
-            texto += `> @${displayUserName(p.id, msg, sock, p)}\n`;
+            texto += `> ${displayUserName(p.id, msg, sock, p)}\n`;
         });
 
         return sock.sendMessage(chatId, { text: texto, mentions: inactivos.map(p => p.id) }, { quoted: msg });

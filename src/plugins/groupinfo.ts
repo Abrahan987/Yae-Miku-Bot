@@ -20,7 +20,7 @@ export default async function (sock: any, msg: any, extra: any) {
         const admins = participants.filter((p: any) => p.admin === 'admin' || p.admin === 'superadmin');
         const creator = metadata?.owner ? findParticipant(participants, metadata.owner) : null;
         const owner = metadata?.owner
-            ? `@${displayUserName(metadata.owner, msg, sock, creator)}`
+            ? displayUserName(metadata.owner, msg, sock, { ...creator, username: metadata.ownerUsername || creator?.username })
             : 'Desconocido';
         const creado = metadata?.creation
             ? new Date(metadata.creation * 1000).toLocaleDateString('es-CO')

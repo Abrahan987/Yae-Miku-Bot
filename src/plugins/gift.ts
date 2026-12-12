@@ -150,7 +150,7 @@ export default async function (sock: any, msg: any, extra: any, _db: any, rawMsg
             return sock.sendMessage(
                 msg.from,
                 {
-                    text: deco('𝙳𝙰𝚁𝙴𝙽𝙴𝚂', `🪷 Entregaste *¥${amount.toLocaleString()}* a @${displayUserName(recipient, msg, sock)}.\n> Nuevo saldo: *¥${newBalance.toLocaleString()}*`),
+                    text: deco('𝙳𝙰𝚁𝙴𝙽𝙴𝚂', `🪷 Entregaste *¥${amount.toLocaleString()}* a ${displayUserName(recipient, msg, sock)}.\n> Nuevo saldo: *¥${newBalance.toLocaleString()}*`),
                     mentions: [recipient]
                 },
                 { quoted: msg }
@@ -169,7 +169,7 @@ export default async function (sock: any, msg: any, extra: any, _db: any, rawMsg
             if (amount > (senderUser.bank || 0)) return msg.reply(`❌ No tienes suficientes yenes en el banco. Disponible: *¥${(senderUser.bank || 0).toLocaleString()}*`);
             updateUser(sender, { name: senderUser.name, yen: senderUser.yen, bank: (senderUser.bank || 0) - amount, banned: senderUser.banned });
             updateUser(recipient, { name: recipientUser.name, yen: recipientUser.yen, bank: (recipientUser.bank || 0) + amount, banned: recipientUser.banned });
-            return sock.sendMessage(msg.from, { text: `🏦 *TRANSFERENCIA*\n\nTransferiste *¥${amount.toLocaleString()}* al banco de @${displayUserName(recipient, msg, sock)}.\nBanco restante: *¥${((senderUser.bank || 0) - amount).toLocaleString()}*`, mentions: [recipient] }, { quoted: msg });
+            return sock.sendMessage(msg.from, { text: `🏦 *TRANSFERENCIA*\n\nTransferiste *¥${amount.toLocaleString()}* al banco de ${displayUserName(recipient, msg, sock)}.\nBanco restante: *¥${((senderUser.bank || 0) - amount).toLocaleString()}*`, mentions: [recipient] }, { quoted: msg });
         }
         if (!args.length || args[0].toLowerCase() === 'help') {
             return msg.reply(
@@ -225,7 +225,7 @@ export default async function (sock: any, msg: any, extra: any, _db: any, rawMsg
         updateUser(recipient, { name: recipientUser.name, yen: newRecipientBalance, banned: recipientUser.banned });
         setCooldown(sender, 'gift', now + 60 * 60 * 1000);
 
-        const recipientMention = `@${displayUserName(recipient, msg, sock)}`;
+        const recipientMention = displayUserName(recipient, msg, sock);
 
         const text =
             `✅ *REGALO ENVIADO*\n\n` +

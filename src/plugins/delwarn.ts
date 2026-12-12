@@ -39,7 +39,7 @@ export default async function (sock: any, msg: any, extra: any) {
             {
                 text:
                     `✅ *ADVERTENCIA ELIMINADA*\n\n` +
-                    `🪷 @${displayUserName(target.id, msg, sock, target)}\n` +
+                    `🪷 ${displayUserName(target.id, msg, sock, target)}\n` +
                     `📌 Tiene ${restantes}/3 advertencias.`,
                 mentions: [target.id]
             },

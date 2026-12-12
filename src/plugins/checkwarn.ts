@@ -38,7 +38,7 @@ export default async function (sock: any, msg: any, extra: any) {
             {
                 text:
                     `⚠️ 𝙴𝚂𝚃𝙰𝙳𝙾 𝙳𝙴 𝙰𝙳𝚅𝙴𝚁𝚃𝙴𝙽𝙲𝙸𝙰𝚂\n\n` +
-                    `🪷 @${displayUserName(targetParticipant.id, msg, sock, targetParticipant)}\n` +
+                    `🪷 ${displayUserName(targetParticipant.id, msg, sock, targetParticipant)}\n` +
                     `📌 𝚃𝚒𝚎𝚗𝚎 ${warnings}/3 𝚊𝚍𝚟𝚎𝚛𝚝𝚎𝚗𝚌𝚒𝚊𝚜.`,
                 mentions: [targetParticipant.id]
             },

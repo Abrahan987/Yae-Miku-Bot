@@ -88,7 +88,7 @@ export default async function (sock: any, msg: any, extra: any) {
 
             const text =
                 `✅ *ROBO EXITOSO*\n\n` +
-                `🪷 Le robaste *¥${stolen.toLocaleString()}* a @${targetName}\n` +
+                `🪷 Le robaste *¥${stolen.toLocaleString()}* a ${targetName}\n` +
                 `💰 Tu saldo: *¥${newSenderBalance.toLocaleString()}*\n` +
                 `⏳ Próximo robo en: *2 horas*\n\n` +
                 `📌 ¡Suerte en tu próximo robo!`;
