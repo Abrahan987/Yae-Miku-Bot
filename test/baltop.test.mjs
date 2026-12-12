@@ -74,8 +74,10 @@ test('baltop identifies global ranking entries without mentioning outsiders', as
     const board = await run(group, 'baltop', 10);
     assert.deepEqual(board.rows.map(line => line.match(/¥(\d+)\s*$/u)?.[1]), ['90', '80', '70', '60', '50', '1']);
     assert.match(board.rows[0], /@ana\.arte/u);
+    assert.match(board.rows[0], /@98883333 \(@ana\.arte\)/u);
     assert.match(board.rows[1], /@98882222\b/u);
     assert.match(board.rows[2], /Luna Mar/u);
+    assert.ok(board.mentions.includes(artistLid));
     assert.ok(board.mentions.includes(quietLid));
     assert.match(board.rows[5], /@98886666\b/u);
     assert.ok(board.mentions.includes(archivedLid));

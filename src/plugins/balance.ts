@@ -107,14 +107,14 @@ export default async function (sock: any, msg: any, extra: any) {
             entries.forEach(({ row, memberId, name }, index) => {
                 const total = BigInt(row.yen || 0) + BigInt(row.bank || 0);
                 let label = handles.get(decodeJid(row.jid)) || name;
-                if (label === 'Usuario') {
-                    if (memberId) {
-                        label = tags.tag(memberId);
-                        mentions.add(memberId);
-                    } else {
-                        const phone = /^(\d{5,})@s\.whatsapp\.net$/.exec(decodeJid(row.jid));
-                        label = `Cuenta #${row.accountId}` + (phone ? ` (…${phone[1].slice(-4)})` : '');
-                    }
+                if (memberId) {
+                    const mention = tags.tag(memberId);
+                    mentions.add(memberId);
+                    if (label === 'Usuario' || label === mention) label = mention;
+                    else label = `${mention} (${label})`;
+                } else if (label === 'Usuario') {
+                    const phone = /^(\d{5,})@s\.whatsapp\.net$/.exec(decodeJid(row.jid));
+                    label = `Cuenta #${row.accountId}` + (phone ? ` (…${phone[1].slice(-4)})` : '');
                 }
                 text += `${index + 1}. *${label}* — ¥${formatYen(total)}\n`;
             });
