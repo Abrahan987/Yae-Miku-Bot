@@ -1,4 +1,4 @@
-import { displayUserName } from '../lib/display-name.ts';
+import { createMentions } from '../lib/mentions.ts';
 import { addWarning } from '../lib/database.ts';
 import { resolveTarget, isAdminP } from '../lib/participants.ts';
 
@@ -14,6 +14,7 @@ export default async function (sock: any, msg: any, extra: any) {
     }
 
     const chatId = msg.from || msg.chat || extra?.chat;
+    const tags = createMentions(chatId, sock, msg, extra?.participants);
 
     try {
         const { raw, target, key } =
@@ -47,9 +48,9 @@ export default async function (sock: any, msg: any, extra: any) {
                 {
                     text:
                         `🚨 *ADVERTENCIA MÁXIMA ALCANZADA*\n\n` +
-                        `🪷 ${displayUserName(target.id, msg, sock, target)} ha recibido 3 advertencias.\n` +
+                        `🪷 ${tags.tag(target.id)} ha recibido 3 advertencias.\n` +
                         `❌ Se ha expulsado automáticamente.`,
-                    mentions: [target.id]
+                    mentions: tags.ids([target.id])
                 },
                 { quoted: msg }
             );
@@ -60,9 +61,9 @@ export default async function (sock: any, msg: any, extra: any) {
             {
                 text:
                     `⚠️ *ADVERTENCIA*\n\n` +
-                    `🪷 ${displayUserName(target.id, msg, sock, target)}\n` +
+                    `🪷 ${tags.tag(target.id)}\n` +
                     `📌 Tiene ${total}/3 advertencias.`,
-                mentions: [target.id]
+                mentions: tags.ids([target.id])
             },
             { quoted: msg }
         );

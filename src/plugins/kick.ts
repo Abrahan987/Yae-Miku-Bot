@@ -1,4 +1,4 @@
-import { displayUserName } from '../lib/display-name.ts';
+import { createMentions } from '../lib/mentions.ts';
 import { resolveTarget } from '../lib/participants.ts';
 
 export const command = ['kick', 'remove', 'out'];
@@ -70,7 +70,8 @@ export default async function (sock: any, msg: any, extra: any) {
         }
 
         const removeJid = targetP.id || raw;
-        const nombre = displayUserName(removeJid, msg, sock, targetP);
+        const tags = createMentions(chatId, sock, msg, participants);
+        const nombre = tags.tag(removeJid);
 
         await sock.groupParticipantsUpdate(chatId, [removeJid], 'remove');
 
@@ -80,7 +81,7 @@ export default async function (sock: any, msg: any, extra: any) {
                 text:
                     `✅ *MIEMBRO EXPULSADO*\n\n` +
                     `🪷 ${nombre} fue expulsado del grupo.`,
-                mentions: [removeJid]
+                mentions: tags.ids([removeJid])
             },
             { quoted: msg }
         );

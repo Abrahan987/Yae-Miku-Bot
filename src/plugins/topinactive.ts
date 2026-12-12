@@ -1,4 +1,4 @@
-import { displayUserName } from '../lib/display-name.ts';
+import { createMentions } from '../lib/mentions.ts';
 import { db } from '../lib/database.ts';
 
 export const command = ['topinactive', 'topinactivos'];
@@ -13,6 +13,7 @@ export default async function (sock: any, msg: any, extra: any) {
     }
 
     const chatId = msg.from || msg.chat;
+    const tags = createMentions(chatId, sock, msg, extra?.participants);
 
     try {
         const rows = db
@@ -25,12 +26,12 @@ export default async function (sock: any, msg: any, extra: any) {
 
         let texto = `🪷 *TOP INACTIVOS*\n\n`;
         rows.forEach((u: any, i: number) => {
-            texto += `🍓 ${i + 1}. ${displayUserName(u.userJid, msg, sock)} » ${u.message_count}\n`;
+            texto += `🍓 ${i + 1}. ${tags.tag(u.userJid)} » ${u.message_count}\n`;
         });
 
         return sock.sendMessage(
             chatId,
-            { text: texto, mentions: rows.map((u: any) => u.userJid) },
+            { text: texto, mentions: tags.ids(rows.map((u: any) => u.userJid)) },
             { quoted: msg }
         );
     } catch (error: any) {

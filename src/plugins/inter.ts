@@ -1,4 +1,4 @@
-import { displayUserName } from '../lib/display-name.ts';
+import { createMentions } from '../lib/mentions.ts';
 import axios from 'axios';
 
 const API_KEY = 'proyectsV2';
@@ -125,8 +125,9 @@ export default async function (sock: any, msg: any, extra: any) {
 
   if (!captions[currentCommand]) return;
 
+  const tags = createMentions(msg.chat || msg.from, sock, msg, extra?.participants);
   const sender = msg.sender;
-  const senderName = displayUserName(sender, msg, sock);
+  const senderName = tags.tag(sender);
 
   try {
     const mentions = msg.mentionedJid || [];
@@ -136,7 +137,7 @@ export default async function (sock: any, msg: any, extra: any) {
       targetJid = msg.quoted.sender;
     }
 
-    const targetName = targetJid ? displayUserName(targetJid, msg, sock) : senderName;
+    const targetName = targetJid ? tags.tag(targetJid) : senderName;
     const descripcion = captions[currentCommand](senderName, targetName);
 
     // La API devuelve el archivo (video/gif) directamente, no un JSON
@@ -176,7 +177,7 @@ export default async function (sock: any, msg: any, extra: any) {
         video: buffer,
         gifPlayback: true,
         caption,
-        mentions: targetJid ? [targetJid, sender] : [sender],
+        mentions: tags.ids(targetJid ? [targetJid, sender] : [sender]),
       },
       { quoted: msg }
     );

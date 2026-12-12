@@ -1,4 +1,4 @@
-import { displayUserName } from '../lib/display-name.ts';
+import { createMentions } from '../lib/mentions.ts';
 import { resolveTarget } from '../lib/participants.ts';
 
 export const command = ['pfp', 'getpic'];
@@ -16,9 +16,10 @@ export default async function (sock: any, msg: any, extra: any) {
     try {
         const img = await sock.profilePictureUrl(who, 'image').catch(() => null);
         if (!img) {
+            const tags = createMentions(msg.from, sock, msg, resolved.target ? [resolved.target] : extra?.participants);
             return sock.sendMessage(
                 msg.from,
-                { text: `🍥 No se pudo obtener la foto de perfil de ${displayUserName(who, msg, sock, resolved.target)}.`, mentions: [who] },
+                { text: `🍥 No se pudo obtener la foto de perfil de ${tags.tag(who)}.`, mentions: tags.ids([who]) },
                 { quoted: msg }
             );
         }

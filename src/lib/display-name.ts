@@ -6,7 +6,6 @@ import { decodeJid, lidCache, rememberParticipants } from './simple.ts';
 
 type NameHint = { username?: string; notify?: string; pushName?: string; verifiedName?: string; name?: string };
 
-const lastSaved = new LRUCache<string, string>({ max: 5000 });
 const groupNames = new LRUCache<string, string>({ max: 5000 });
 const savedUsernames = new LRUCache<string, string>({ max: 5000 });
 const savedAliases = new LRUCache<string, string>({ max: 5000 });
@@ -15,6 +14,16 @@ let findName: StatementSync;
 let saveUsername: StatementSync;
 let findUsername: StatementSync;
 let saveAlias: StatementSync;
+let seedAlias: StatementSync;
+
+const linkedIds = `WITH ids(jid) AS (VALUES (:first), (:second)),
+    linked(jid) AS (
+        SELECT jid FROM ids
+        UNION SELECT a.lid FROM whatsapp_name_aliases a JOIN ids ON a.phone = ids.jid
+        UNION SELECT a.phone FROM whatsapp_name_aliases a JOIN ids ON a.lid = ids.jid
+        UNION SELECT u.jid FROM users u JOIN ids ON u.lid = ids.jid
+        UNION SELECT u.lid FROM users u JOIN ids ON u.jid = ids.jid
+    )`;
 
 function cleanName(value: unknown): string {
     if (typeof value !== 'string') return '';
@@ -56,33 +65,39 @@ function usernameOf(value: unknown): string {
 }
 
 function storedUsername(ids: string[]): string | undefined {
-    findUsername ??= db.prepare(`WITH ids(jid) AS (VALUES (:first), (:second)),
-        linked(jid) AS (
-            SELECT jid FROM ids
-            UNION SELECT a.lid FROM whatsapp_name_aliases a JOIN ids ON a.phone = ids.jid
-            UNION SELECT a.phone FROM whatsapp_name_aliases a JOIN ids ON a.lid = ids.jid
-            UNION SELECT u.jid FROM users u JOIN ids ON u.lid = ids.jid
-            UNION SELECT u.lid FROM users u JOIN ids ON u.jid = ids.jid
-        )
+    findUsername ??= db.prepare(`${linkedIds}
         SELECT username FROM whatsapp_usernames WHERE jid IN (SELECT jid FROM linked)
         ORDER BY revision DESC LIMIT 1`);
     return findUsername.get({ first: ids[0], second: ids[1] || ids[0] })?.username as string | undefined;
 }
 
-function rememberUsername(value: unknown, ids: string[]): void {
+function rememberAlias(ids: string[], onlyMissing = false): void {
     const lid = ids.find(id => id.endsWith('@lid'));
     const phone = ids.find(id => id.endsWith('@s.whatsapp.net'));
     if (lid && phone && savedAliases.get(lid) !== phone) {
+        if (onlyMissing) {
+            seedAlias ??= db.prepare('INSERT OR IGNORE INTO whatsapp_name_aliases (lid, phone) VALUES (?, ?)');
+            seedAlias.run(lid, phone);
+            return;
+        }
         saveAlias ??= db.prepare(`INSERT INTO whatsapp_name_aliases (lid, phone) VALUES (?, ?)
             ON CONFLICT(lid) DO UPDATE SET phone = excluded.phone WHERE phone <> excluded.phone`);
         saveAlias.run(lid, phone);
         savedAliases.set(lid, phone);
     }
+}
+
+export function rememberLidMapping(mapping: { lid: string; pn: string }, onlyMissing = false): void {
+    rememberAlias(userIds(mapping.lid, mapping.pn), onlyMissing);
+}
+
+function rememberUsername(value: unknown, ids: string[], onlyMissing = false): void {
+    rememberAlias(ids, onlyMissing);
     // Partial messages omit the field. Only an explicit empty update clears a known username.
     const handle = usernameOf(value);
     if (!ids.length || (!handle && value !== '' && value !== null)) return;
     const previous = storedUsername(ids);
-    if (!handle && previous === undefined) return;
+    if ((!handle && previous === undefined) || (onlyMissing && previous !== undefined)) return;
     saveUsername ??= db.prepare('INSERT OR REPLACE INTO whatsapp_usernames (jid, username) VALUES (?, ?)');
     for (const id of ids) {
         if (previous === handle && savedUsernames.get(id) === handle) continue;
@@ -91,34 +106,61 @@ function rememberUsername(value: unknown, ids: string[]): void {
     }
 }
 
+function storedNames(ids: string[]) {
+    findName ??= db.prepare(`${linkedIds} SELECT
+        (SELECT name FROM whatsapp_names WHERE jid IN (SELECT jid FROM linked) ORDER BY rowid DESC LIMIT 1) AS observed,
+        (SELECT name FROM users WHERE jid IN (SELECT jid FROM linked) AND name <> '' LIMIT 1) AS profile`);
+    return findName.get({ first: ids[0], second: ids[1] || ids[0] });
+}
+
+function rememberName(text: string, ids: string[], onlyMissing: boolean): void {
+    if (!text || !ids.length) return;
+    const row = storedNames(ids);
+    if (row?.observed === text || (onlyMissing && (cleanName(row?.observed) || cleanName(row?.profile)))) return;
+    // A new rowid identifies the newest observation across linked phone and LID records.
+    saveName ??= db.prepare('INSERT OR REPLACE INTO whatsapp_names (jid, name) VALUES (?, ?)');
+    saveName.run(ids[0], text);
+}
+
 export function rememberMessageName(name: unknown, ...senderIds: unknown[]): void {
-    const text = cleanName(name);
-    if (!text) return;
-    for (const id of userIds(...senderIds)) {
-        if (lastSaved.get(id) === text) continue;
-        saveName ??= db.prepare(`INSERT INTO whatsapp_names (jid, name) VALUES (?, ?)
-            ON CONFLICT(jid) DO UPDATE SET name = excluded.name WHERE name <> excluded.name`);
-        saveName.run(id, text);
-        lastSaved.set(id, text);
+    const ids = userIds(...senderIds);
+    rememberAlias(ids);
+    rememberName(cleanName(name), ids, false);
+}
+
+export function rememberSender(msg: any, onlyMissing = false): void {
+    const key = msg?.key || {};
+    if (key.fromMe) return;
+    const remote = decodeJid(key.remoteJid);
+    const isGroup = remote.endsWith('@g.us');
+    if (!isGroup && !userIds(remote).length) return;
+    const ids = isGroup
+        ? userIds(msg.sender, key.participant, key.participantAlt, key.participantPn)
+        : userIds(msg.sender, key.remoteJid, key.remoteJidAlt);
+    rememberUsername(isGroup ? key.participantUsername : key.remoteJidUsername, ids, onlyMissing);
+    rememberName(cleanName(msg.pushName) || cleanName(msg.verifiedBizName), ids, onlyMissing);
+}
+
+export function rememberContacts(contacts: any[], source: 'live' | 'update' | 'history' = 'live'): void {
+    for (const contact of contacts) {
+        const ids = userIds(contact.id, contact.lid, contact.phoneNumber);
+        rememberUsername(contact.username, ids, source === 'history');
+        // contact.name can be a private address-book label.
+        rememberName(cleanName(contact.notify) || cleanName(contact.verifiedName), ids, source !== 'live');
     }
 }
 
-export function rememberSender(msg: any): void {
-    const key = msg.key || {};
-    if (key.fromMe) return;
-    const ids = msg.isGroup
-        ? userIds(msg.sender, key.participant, key.participantAlt, key.participantPn)
-        : userIds(msg.sender, key.remoteJid, key.remoteJidAlt);
-    rememberUsername(msg.isGroup ? key.participantUsername : key.remoteJidUsername, ids);
-    rememberMessageName(msg.pushName, ...ids);
-}
-
-export function rememberContacts(contacts: any[]): void {
-    for (const contact of contacts) {
-        const ids = userIds(contact.id, contact.lid, contact.phoneNumber);
-        rememberUsername(contact.username, ids);
-        // contact.name can be a private address-book label.
-        rememberMessageName(cleanName(contact.notify) || cleanName(contact.verifiedName), ...ids);
+export function rememberHistory({ contacts = [], messages = [], lidPnMappings = [] }: any): void {
+    db.exec('SAVEPOINT yae_display_history');
+    try {
+        for (const mapping of lidPnMappings) rememberLidMapping(mapping, true);
+        rememberContacts(contacts, 'history');
+        for (const message of messages) rememberSender(message, true);
+    } catch (error) {
+        db.exec('ROLLBACK TO yae_display_history');
+        throw error;
+    } finally {
+        db.exec('RELEASE yae_display_history');
     }
 }
 
@@ -146,23 +188,9 @@ export function displayUserName(jid: string, msg?: any, sock?: any, hint?: NameH
     if (handle) return displayUsername(handle);
     const currentName = cleanName(sender?.pushName) || hintedName(own);
     if (currentName) return currentName;
-    for (const id of ids) {
-        const current = lastSaved.get(id);
-        if (current) return current;
-    }
     const participantName = hintedName(hint);
     if (participantName && typeof hint !== 'string') return participantName;
-    findName ??= db.prepare(`SELECT
-        (SELECT name FROM whatsapp_names WHERE jid = ?) AS observed,
-        (SELECT n.name FROM users u JOIN whatsapp_names n ON n.jid = u.jid WHERE u.lid = ? LIMIT 1) AS phone_name,
-        (SELECT n.name FROM users u JOIN whatsapp_names n ON n.jid = u.lid WHERE u.jid = ? LIMIT 1) AS lid_name,
-        (SELECT name FROM users WHERE jid = ?) AS profile,
-        (SELECT name FROM users WHERE lid = ? AND name <> '' LIMIT 1) AS linked`);
-    for (const id of ids) {
-        const row = findName.get(id, id, id, id, id);
-        const name = cleanName(row?.observed) || cleanName(row?.phone_name) || cleanName(row?.lid_name)
-            || groupNames.get(id) || participantName || cleanName(row?.profile) || cleanName(row?.linked);
-        if (name) return name;
-    }
-    return 'Usuario';
+    const row = storedNames(ids);
+    return cleanName(row?.observed) || ids.map(id => groupNames.get(id)).find(Boolean)
+        || participantName || cleanName(row?.profile) || 'Usuario';
 }

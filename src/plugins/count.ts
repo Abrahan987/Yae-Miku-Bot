@@ -1,4 +1,4 @@
-import { displayUserName } from '../lib/display-name.ts';
+import { createMentions } from '../lib/mentions.ts';
 import { db } from '../lib/database.ts';
 import { resolveTarget } from '../lib/participants.ts';
 
@@ -14,6 +14,7 @@ export default async function (sock: any, msg: any, extra: any) {
     }
 
     const chatId = msg.from || msg.chat;
+    const tags = createMentions(chatId, sock, msg, extra?.participants);
     const resolved = await resolveTarget(sock, msg, chatId, extra?.participants);
     const who = resolved.key || msg.sender;
     if ((msg.mentionedJid?.length || msg.quoted) && !resolved.target) {
@@ -30,9 +31,9 @@ export default async function (sock: any, msg: any, extra: any) {
             {
                 text:
                     `🪷 *CONTADOR DE MENSAJES*\n\n` +
-                    `🍓 ${displayUserName(who, msg, sock, resolved.target)}\n` +
+                    `🍓 ${tags.tag(who)}\n` +
                     `📌 Total: ${row?.message_count || 0} mensajes`,
-                mentions: [who]
+                mentions: tags.ids([who])
             },
             { quoted: msg }
         );

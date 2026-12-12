@@ -1,7 +1,8 @@
 import './config.ts';
 import type { WASocket } from 'baileys';
 import { serialize, UserJid, decodeJid, learnLid } from '#simple';
-import { displayUserName, rememberContacts, rememberGroupParticipants, rememberSender } from './src/lib/display-name.ts';
+import { rememberContacts, rememberGroupParticipants, rememberHistory, rememberLidMapping, rememberSender } from './src/lib/display-name.ts';
+import { createMentions, rememberMentionAddresses, setMentionRosterSource } from './src/lib/mentions.ts';
 import { getUser, getGroup, updateUser, incrementCommandCount, incrementMessageCount, getSetting, isGroupUserMuted, getGroupRestriction } from '#db';
 import { commandMap, pluginData } from '#loader';
 import {
@@ -202,8 +203,8 @@ function isSupportedDownloaderLink(command: string, text: string): boolean {
 
     const links = text.match(
         /(?:https?:\/\/|www\.)[^\s]+|(?:^|\s)[a-z0-9.-]+\.(?:com|net|org|io|gg|xyz|me|info|co|tv|app|link|site|online)(?:\/\S*)?/gi
-    ) || [];
-    if (!links.length) return false;
+    );
+    if (!links?.length) return false;
 
     return links.every(link => {
         const value = link.trim().replace(/[),.!?]+$/, '');
@@ -245,8 +246,9 @@ async function handleAntilink(sock: any, msg: any, rawMsg: any, text: string, al
         // 1) Eliminar el mensaje
         try { await sock.sendMessage(msg.from, { delete: rawMsg.key }); } catch (e) { console.error('[ANTILINK DELETE]:', e); }
 
-        const mention = resolved.endsWith('@s.whatsapp.net') ? resolved : raw;
-        const name = displayUserName(mention, msg, sock);
+        const tags = createMentions(msg.from, sock, msg, participants);
+        const name = tags.tag(raw);
+        const mentions = tags.ids([raw]);
 
         // 2) Si es link de WhatsApp, expulsar al usuario
         if (isWaLink) {
@@ -272,14 +274,14 @@ async function handleAntilink(sock: any, msg: any, rawMsg: any, text: string, al
                         ? `${name} envió un *link de WhatsApp*. Mensaje eliminado y usuario expulsado.`
                         : `${name} envió un *link de WhatsApp*. Mensaje eliminado, pero no pude expulsarlo (el bot debe ser *administrador*).`
                 ),
-                mentions: [mention]
+                mentions
             }).catch(() => {});
             return true;
         }
 
         void sock.sendMessage(msg.from, {
             text: yae('𝙰𝙽𝚃𝙸𝙻𝙸𝙽𝙺', `${name} los links no están permitidos en este grupo.`),
-            mentions: [mention]
+            mentions
         }).catch(() => {});
         return true;
     } catch (e) {
@@ -380,15 +382,24 @@ async function learnSenderIdentity(sock: any, rawMsg: any): Promise<void> {
 
 export function handler(sock: WASocket) {
     installMediaSendLimit(sock);
+    setMentionRosterSource(sock, (chatId) =>
+        groupMetaCache.get(`${normalizeNumber(sock.user?.id || '')}:${chatId}`)?.metadata?.participants);
     if ((sock as any).ws?.isOpen) trackBotConnection(sock, 'open');
     if (!(sock as any).subbotPhone) setMainSocket(sock);
     const on = (name: string, fn: (...args: any[]) => any) =>
         (sock.ev as any).on(name, (...args: any[]) => runWithBot(sock, () => fn(...args)));
 
     on('connection.update', ({ connection }: any) => trackBotConnection(sock, connection));
-    on('contacts.upsert', rememberContacts);
-    on('contacts.update', rememberContacts);
-    on('messaging-history.set', ({ contacts }) => rememberContacts(contacts || []));
+    const safelyRecord = (record: (data: any) => void) => (data: any) => {
+        try { record(data); } catch (error) { console.error('[DISPLAY NAME]', error); }
+    };
+    const recordHistory = safelyRecord(rememberHistory);
+    const recordSender = safelyRecord(rememberSender);
+    on('contacts.upsert', safelyRecord(rememberContacts));
+    // Baileys can emit a contact update for an appended (older) message.
+    on('contacts.update', safelyRecord(contacts => rememberContacts(contacts, 'update')));
+    on('lid-mapping.update', safelyRecord(rememberLidMapping));
+    on('messaging-history.set', recordHistory);
 
     async function resolveGroupPrimary(chatId: string): Promise<string> {
         let primary = getPrimary(chatId);
@@ -437,6 +448,7 @@ export function handler(sock: WASocket) {
             } catch {}
 
             const template = config.message || defaultTemplate(kind);
+            const tags = createMentions(chatId, sock, undefined, (update.participants || []).filter((p: any) => p?.id));
 
             for (const id of ids) {
                 const original = decodeJid(id);
@@ -446,7 +458,7 @@ export function handler(sock: WASocket) {
                 if (isRecentEvent(`${chatId}:${action}:${resolved}`)) continue;
 
                 const values: Record<string, string> = {
-                    user: displayUserName(resolved, undefined, sock),
+                    user: tags.tag(original),
                     group: subject,
                     members: String(members)
                 };
@@ -454,9 +466,9 @@ export function handler(sock: WASocket) {
 
                 try {
                     if (kind === 'welcome') {
-                        await sendWelcome(sock, chatId, [resolved, original], text, [original]);
+                        await sendWelcome(sock, chatId, [resolved, original], text, tags.ids([original]));
                     } else {
-                        await sock.sendMessage(chatId, { text, mentions: [original] });
+                        await sock.sendMessage(chatId, { text, mentions: tags.ids([original]) });
                     }
                 } catch (e) {
                     console.error('[WELCOME SEND]:', e);
@@ -470,7 +482,12 @@ export function handler(sock: WASocket) {
     });
 
     on('messages.upsert', async ({ messages, type }) => {
-        if (type !== 'notify' || !Array.isArray(messages)) return;
+        if (!Array.isArray(messages)) return;
+        if (type === 'append') {
+            recordHistory({ messages });
+            return;
+        }
+        if (type !== 'notify') return;
         for (const rawMsg of messages) {
             try {
                 const msgId = rawMsg?.key?.id;
@@ -483,14 +500,9 @@ export function handler(sock: WASocket) {
                 if (isDuplicate(`${socketId(sock)}:${msgId}`)) continue;
 
                 await learnSenderIdentity(sock, rawMsg);
+                recordSender(rawMsg);
                 const msg = serialize(sock, rawMsg);
-                if (msg) {
-                    try {
-                        rememberSender(msg);
-                    } catch (error) {
-                        console.error('[DISPLAY NAME]', error);
-                    }
-                }
+                if (msg) rememberMentionAddresses(sock, msg);
                 if (msg?.isGroup && !rawMsg.key.fromMe) {
                     try {
                         const senderIds = [

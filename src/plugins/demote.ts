@@ -1,4 +1,4 @@
-import { displayUserName } from '../lib/display-name.ts';
+import { createMentions } from '../lib/mentions.ts';
 import { resolveTarget, isAdminP } from '../lib/participants.ts';
 
 export const command = ['demote', 'degradar'];
@@ -13,6 +13,7 @@ export default async function (sock: any, msg: any, extra: any) {
     }
 
     const chatId = msg.from || msg.chat;
+    const tags = createMentions(chatId, sock, msg, extra?.participants);
 
     try {
         const { raw, target } =
@@ -45,8 +46,8 @@ export default async function (sock: any, msg: any, extra: any) {
             {
                 text:
                     `✅ *ADMINISTRADOR REMOVIDO*\n\n` +
-                    `🪷 ${displayUserName(target.id, msg, sock, target)} ya no es administrador.`,
-                mentions: [target.id]
+                    `🪷 ${tags.tag(target.id)} ya no es administrador.`,
+                mentions: tags.ids([target.id])
             },
             { quoted: msg }
         );

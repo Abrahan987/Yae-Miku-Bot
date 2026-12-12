@@ -4,7 +4,7 @@ export const command = ['givechar', 'givewaifu'];
 export const category = 'gacha';
 export const description = 'Regalar un personaje a otro usuario.';
 
-export default withGacha(async ({ displayName, sock, msg, chatId, userJid, extra, participants, reply, send }) => {
+export default withGacha(async ({ tag, displayName, sock, msg, chatId, userJid, extra, participants, reply, send }) => {
     const target = await resolveTarget(sock, msg, participants);
     if (!target) return reply('REGALO', 'Debes mencionar o citar el mensaje del destinatario.');
     if (target === userJid) return reply('REGALO', 'No puedes regalarte personajes a ti mismo.');
@@ -17,5 +17,5 @@ export default withGacha(async ({ displayName, sock, msg, chatId, userJid, extra
 
     transferClaim(chatId, char.id, target);
 
-    return send(`❀ *${char.name}* ha sido regalado a *${displayName(target)}* por *${displayName(userJid)}*.`, [target]);
+    return send(`❀ *${char.name}* ha sido regalado a *${tag(target)}* por *${displayName(userJid)}*.`, [target]);
 });

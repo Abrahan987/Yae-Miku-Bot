@@ -1,4 +1,4 @@
-import { displayUserName } from '../lib/display-name.ts';
+import { nativeIds, nativeTag } from '../lib/mentions.ts';
 
 import { isJidGroup } from 'baileys';
 import { sendInteractiveList } from '../lib/interactive.ts';
@@ -222,8 +222,8 @@ function finishGame(
 
 🤝 ¡La partida terminó en empate!
 
-❌ ${displayUserName(game.x, undefined, sock)}
-⭕ ${displayUserName(game.o, undefined, sock)}
+❌ ${nativeTag(game.x, game.chat, sock)}
+⭕ ${nativeTag(game.o, game.chat, sock)}
 
 💰 Recompensas:
 ${rewardX ? '❌ +25 yenes' : '❌ Sin recompensa'}
@@ -244,8 +244,8 @@ ${rewardO ? '⭕ +25 yenes' : '⭕ Sin recompensa'}
 
 🏆 ¡Tenemos un ganador!
 
-👑 ${displayUserName(winnerJid, undefined, sock)}
-💔 ${displayUserName(loserJid, undefined, sock)}
+👑 ${nativeTag(winnerJid, game.chat, sock)}
+💔 ${nativeTag(loserJid, game.chat, sock)}
 
 ${reason ? `🍥 Motivo: ${reason}\n` : ''}
 ${rewarded ? '💰 Premio: +100 yenes' : '🍥 Límite diario de recompensas alcanzado.'}
@@ -288,12 +288,12 @@ function gameText(sock: any, game: Game): string {
 
     return `🍓 *YAE TRES EN RAYA*
 
-❌ ${displayUserName(game.x, undefined, sock)}
-⭕ ${displayUserName(game.o, undefined, sock)}
+❌ ${nativeTag(game.x, game.chat, sock)}
+⭕ ${nativeTag(game.o, game.chat, sock)}
 
 ${renderBoard(game.board)}
 
-🎮 Turno de: ${displayUserName(current, undefined, sock)}
+🎮 Turno de: ${nativeTag(current, game.chat, sock)}
 🌸 Ficha: ${game.turn === 'X' ? '❌' : '⭕'}
 
 ⏳ Tienes 60 segundos para jugar.`;
@@ -371,7 +371,7 @@ async function sendBoard(
         gameText(sock, game),
         '🎮 Elegir casilla',
         rows,
-        [game.x, game.o],
+        nativeIds([game.x, game.o], game.chat, sock),
         `También puedes escribir ${prefix}tres mover 5`
     );
 }
@@ -424,7 +424,7 @@ function scheduleGame(sock: any, game: Game): void {
 
             await sock.sendMessage(current.chat, {
                 text: `${renderBoard(current.board)}\n\n${result}`,
-                mentions: [current.x, current.o]
+                mentions: nativeIds([current.x, current.o], current.chat, sock)
             });
         } catch (error) {
             console.error('[TRES TIMER ERROR]:', error);
@@ -471,7 +471,7 @@ async function checkExpired(
 
     await sock.sendMessage(chat, {
         text: `${renderBoard(game.board)}\n\n${result}`,
-        mentions: [game.x, game.o]
+        mentions: nativeIds([game.x, game.o], game.chat, sock)
     });
 
     return true;
@@ -569,14 +569,14 @@ export default async function (
         }
 
         const lines = stats.map((user, index) =>
-            `${index + 1}. ${displayUserName(user.player, msg, sock)} — ${user.wins} victorias`
+            `${index + 1}. ${nativeTag(user.player, chat, sock, msg)} — ${user.wins} victorias`
         );
 
         return sock.sendMessage(
             chat,
             {
                 text: `🍓 *TOP TRES EN RAYA*\n\n${lines.join('\n')}`,
-                mentions: stats.map(user => user.player)
+                mentions: nativeIds(stats.map(user => user.player), chat, sock, msg)
             },
             { quoted: msg }
         );
@@ -667,7 +667,7 @@ export default async function (
             chat,
             {
                 text: `${renderBoard(game.board)}\n\n${result}`,
-                mentions: [game.x, game.o]
+                mentions: nativeIds([game.x, game.o], game.chat, sock)
             },
             { quoted: msg }
         );
@@ -744,7 +744,7 @@ export default async function (
                 chat,
                 {
                     text: `${renderBoard(game.board)}\n\n${result}`,
-                    mentions: [game.x, game.o]
+                    mentions: nativeIds([game.x, game.o], game.chat, sock)
                 },
                 { quoted: msg }
             );
@@ -757,7 +757,7 @@ export default async function (
                 chat,
                 {
                     text: `${renderBoard(game.board)}\n\n${result}`,
-                    mentions: [game.x, game.o]
+                    mentions: nativeIds([game.x, game.o], game.chat, sock)
                 },
                 { quoted: msg }
             );
@@ -822,9 +822,9 @@ export default async function (
             chat,
             `🍓 *YAE TRES EN RAYA*
 
-❌ ${displayUserName(sender, msg, sock)} ha retado a:
+❌ ${nativeTag(sender, chat, sock, msg)} ha retado a:
 
-⭕ ${displayUserName(target, msg, sock)}
+⭕ ${nativeTag(target, chat, sock, msg)}
 
 🎮 ¿Aceptas el desafío?
 
@@ -842,7 +842,7 @@ export default async function (
                     id: `${prefix}tres rechazar ${newGame.id}`
                 }
             ],
-            [sender, target],
+            nativeIds([sender, target], chat, sock, msg),
             `Usa ${prefix}tres aceptar o ${prefix}tres rechazar`
         );
     }

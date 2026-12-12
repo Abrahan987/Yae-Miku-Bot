@@ -1,4 +1,4 @@
-import { displayUserName } from '../lib/display-name.ts';
+import { nativeIds, nativeTag } from '../lib/mentions.ts';
 
 import {
     proto,
@@ -95,10 +95,6 @@ function prefix(): string {
 function botId(sock: any): string {
     return String(sock.user?.id || 'main')
         .replace(/:\d+(?=@)/, '');
-}
-
-function tag(jid: string, sock: any, msg?: any): string {
-    return displayUserName(jid, msg, sock);
 }
 
 function keyOf(game: Game): string {
@@ -302,10 +298,10 @@ function renderGame(
 
     return `🍓 *YAE BATALLA NAVAL*
 
-🚢 *${tag(first, sock)}*
+🚢 *${nativeTag(first, game.chat, sock)}*
 ${renderGrid(game.fleets[1], reveal)}
 
-🚢 *${tag(second, sock)}*
+🚢 *${nativeTag(second, game.chat, sock)}*
 ${renderGrid(game.fleets[0], reveal)}
 
 🌊 Sin explorar
@@ -313,8 +309,8 @@ ${renderGrid(game.fleets[0], reveal)}
 💥 Impacto
 ${reveal ? '🚢 Barco revelado\n' : ''}
 🛡️ Barcos restantes:
-${tag(first, sock)}: ${remainingShips(game.fleets[0])}
-${tag(second, sock)}: ${remainingShips(game.fleets[1])}`;
+${nativeTag(first, game.chat, sock)}: ${remainingShips(game.fleets[0])}
+${nativeTag(second, game.chat, sock)}: ${remainingShips(game.fleets[1])}`;
 }
 
 function parseCoordinate(value: string): number {
@@ -448,8 +444,8 @@ function finishGame(
 
 🏆 *¡BATALLA TERMINADA!*
 
-👑 Ganador: ${tag(winner, sock)}
-💔 Perdedor: ${tag(loser, sock)}
+👑 Ganador: ${nativeTag(winner, game.chat, sock)}
+💔 Perdedor: ${nativeTag(loser, game.chat, sock)}
 
 🍥 Motivo: ${reason}
 
@@ -628,7 +624,7 @@ async function sendTurn(
         ? `${announcement}\n\n`
         : ''}${renderGame(sock, game)}
 
-🎮 *Turno de ${tag(game.players[game.turn], sock, msg)}*
+🎮 *Turno de ${nativeTag(game.players[game.turn], game.chat, sock)}*
 
 🎯 Primero selecciona una fila.
 ⏳ Tiempo disponible: 90 segundos.`;
@@ -640,7 +636,7 @@ async function sendTurn(
         body,
         '🎯 Elegir fila',
         rows,
-        game.players,
+        nativeIds(game.players, game.chat, sock),
         `Escribe ${prefix()}naval tiro A1`
     );
 }
@@ -684,14 +680,14 @@ async function sendColumns(
         game.chat,
         `🍓 *YAE BATALLA NAVAL*
 
-🎮 Jugador: ${tag(game.players[game.turn], sock)}
+🎮 Jugador: ${nativeTag(game.players[game.turn], game.chat, sock)}
 
 🎯 Fila seleccionada: *${row}*
 
 🪷 Ahora elige una columna para disparar.`,
         '🚢 Elegir columna',
         rows,
-        game.players,
+        nativeIds(game.players, game.chat, sock),
         `Escribe ${prefix()}naval tiro A${row}`
     );
 }
@@ -783,7 +779,7 @@ function schedule(
 
             await sock.sendMessage(current.chat, {
                 text: result,
-                mentions: current.players
+                mentions: nativeIds(current.players, current.chat, sock)
             });
         } catch (error) {
             console.error('[NAVAL TIMER ERROR]:', error);
@@ -832,7 +828,7 @@ async function expireIfNeeded(
 
     await sock.sendMessage(game.chat, {
         text: result,
-        mentions: game.players
+        mentions: nativeIds(game.players, game.chat, sock)
     });
 }
 
@@ -924,9 +920,9 @@ export default async function (
                 text: `🍓 *TOP BATALLA NAVAL*
 
 ${rows.map((row, index) =>
-    `${index + 1}. ${tag(row.player, sock, msg)} — ${row.wins} victorias`
+    `${index + 1}. ${nativeTag(row.player, chat, sock, msg)} — ${row.wins} victorias`
 ).join('\n')}`,
-                mentions: rows.map(row => row.player)
+                mentions: nativeIds(rows.map(row => row.player), chat, sock, msg)
             },
             { quoted: msg }
         );
@@ -1054,7 +1050,7 @@ ${rows.map((row, index) =>
             chat,
             {
                 text: result,
-                mentions: game.players
+                mentions: nativeIds(game.players, game.chat, sock)
             },
             { quoted: msg }
         );
@@ -1232,7 +1228,7 @@ ${remainingShips(game.fleets[index])}`
                 chat,
                 {
                     text: `${announcement}\n\n${result}`,
-                    mentions: game.players
+                    mentions: nativeIds(game.players, game.chat, sock)
                 },
                 { quoted: msg }
             );
@@ -1311,9 +1307,9 @@ ${remainingShips(game.fleets[index])}`
             chat,
             `🍓 *YAE BATALLA NAVAL*
 
-🚢 ${tag(sender, sock, msg)} ha desafiado a:
+🚢 ${nativeTag(sender, chat, sock, msg)} ha desafiado a:
 
-⚔️ ${tag(target, sock, msg)}
+⚔️ ${nativeTag(target, chat, sock, msg)}
 
 🛡️ Cada jugador tendrá:
 🚢 Un barco de 3 casillas
@@ -1338,7 +1334,7 @@ ${remainingShips(game.fleets[index])}`
                         `${prefix()}naval rechazar ${newGame.id}`
                 }
             ],
-            newGame.players,
+            nativeIds(newGame.players, chat, sock, msg),
             `Escribe ${prefix()}naval aceptar`
         );
     }

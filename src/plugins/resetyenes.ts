@@ -1,4 +1,4 @@
-import { displayUserName } from '../lib/display-name.ts';
+import { createMentions } from '../lib/mentions.ts';
 import { db, getUserBalance } from '../lib/database.ts';
 import { isOwner, deco, warn } from '../lib/perms.ts';
 import { resolveTarget } from '../lib/participants.ts';
@@ -38,6 +38,7 @@ export default async function (sock: any, msg: any, extra: any, _db: any, rawMsg
         ));
     }
 
+    const mentions = createMentions(msg.from, sock, msg);
     const resolved = await resolveTarget(sock, msg, msg.from, extra?.participants);
     const target = resolved.key || resolved.resolved;
     if (!target) {
@@ -59,8 +60,8 @@ export default async function (sock: any, msg: any, extra: any, _db: any, rawMsg
         return sock.sendMessage(
             msg.from,
             {
-                text: deco('𝚁𝙴𝚂𝙴𝚃 𝙳𝙴 𝚈𝙴𝙽𝙴𝚂', `🪷 Se restablecieron los yenes disponibles y del banco de ${displayUserName(target, msg, sock)}.`),
-                mentions: [target]
+                text: deco('𝚁𝙴𝚂𝙴𝚃 𝙳𝙴 𝚈𝙴𝙽𝙴𝚂', `🪷 Se restablecieron los yenes disponibles y del banco de ${mentions.tag(target)}.`),
+                mentions: mentions.ids([target])
             },
             { quoted: msg }
         );

@@ -1,4 +1,4 @@
-import { displayUserName } from '../lib/display-name.ts';
+import { nativeIds, nativeTag } from '../lib/mentions.ts';
 
 import { isJidGroup } from 'baileys';
 import { sendInteractiveList } from '../lib/interactive.ts';
@@ -93,10 +93,6 @@ function getPrefix(): string {
 function getBotId(sock: any): string {
     return String(sock.user?.id || 'main')
         .replace(/:\d+(?=@)/, '');
-}
-
-function mention(jid: string, sock: any, msg?: any): string {
-    return displayUserName(jid, msg, sock);
 }
 
 function gameKey(game: Game): string {
@@ -208,8 +204,8 @@ function healthBar(value: number): string {
         '░'.repeat(10 - filled);
 }
 
-function renderFighter(sock: any, fighter: Fighter): string {
-    return `${mention(fighter.jid, sock)}
+function renderFighter(sock: any, chat: string, fighter: Fighter): string {
+    return `${nativeTag(fighter.jid, chat, sock)}
 
 ❤️ HP: ${fighter.hp}/${MAX_HP}
 ${healthBar(fighter.hp)}
@@ -225,12 +221,12 @@ function renderGame(sock: any, game: Game): string {
     return `🍓 *YAE DUELO RPG*
 
 ⚔️ *JUGADOR 1*
-${renderFighter(sock, first)}
+${renderFighter(sock, game.chat, first)}
 
 ━━━━━━━━━━━━━━
 
 🪷 *JUGADOR 2*
-${renderFighter(sock, second)}
+${renderFighter(sock, game.chat, second)}
 
 ━━━━━━━━━━━━━━`;
 }
@@ -371,8 +367,8 @@ function completeGame(
 
 🏆 *¡COMBATE FINALIZADO!*
 
-👑 Ganador: ${mention(winner, sock)}
-💔 Perdedor: ${mention(loser, sock)}
+👑 Ganador: ${nativeTag(winner, game.chat, sock)}
+💔 Perdedor: ${nativeTag(loser, game.chat, sock)}
 
 🍥 Motivo: ${reason}
 
@@ -494,13 +490,13 @@ async function sendTurn(
             ? `${announcement}\n\n`
             : ''}${renderGame(sock, game)}
 
-🎮 *Turno de ${mention(fighter.jid, sock, msg)}*
+🎮 *Turno de ${nativeTag(fighter.jid, game.chat, sock)}*
 
 ⏳ Tienes 90 segundos para actuar.
 🌸 Selecciona una habilidad.`,
         '⚔️ Elegir acción',
         rows,
-        game.fighters.map(item => item.jid),
+        nativeIds(game.fighters.map(item => item.jid), game.chat, sock),
         `Escribe ${getPrefix()}duelo atacar`
     );
 }
@@ -563,9 +559,7 @@ function schedule(
 
             await sock.sendMessage(current.chat, {
                 text: result,
-                mentions: current.fighters.map(
-                    fighter => fighter.jid
-                )
+                mentions: nativeIds(current.fighters.map(fighter => fighter.jid), current.chat, sock)
             });
         } catch (error) {
             console.error('[DUEL TIMER ERROR]:', error);
@@ -615,9 +609,7 @@ async function expireIfNeeded(
 
     await sock.sendMessage(game.chat, {
         text: result,
-        mentions: game.fighters.map(
-            fighter => fighter.jid
-        )
+        mentions: nativeIds(game.fighters.map(fighter => fighter.jid), game.chat, sock)
     });
 }
 
@@ -687,8 +679,8 @@ function applyAction(
         );
 
         announcement = action === 'atacar'
-            ? `⚔️ ${mention(actor.jid, sock)} atacó e infligió *${damage} HP*.`
-            : `🔮 ${mention(actor.jid, sock)} lanzó magia e infligió *${damage} HP*.`;
+            ? `⚔️ ${nativeTag(actor.jid, game.chat, sock)} atacó e infligió *${damage} HP*.`
+            : `🔮 ${nativeTag(actor.jid, game.chat, sock)} lanzó magia e infligió *${damage} HP*.`;
 
         if (critical) {
             announcement += '\n🔥 ¡Golpe crítico!';
@@ -707,7 +699,7 @@ function applyAction(
         );
 
         announcement =
-            `🛡️ ${mention(actor.jid, sock)} activó su escudo y recuperó maná.`;
+            `🛡️ ${nativeTag(actor.jid, game.chat, sock)} activó su escudo y recuperó maná.`;
     }
 
     if (action === 'curar') {
@@ -722,7 +714,7 @@ function applyAction(
         actor.heals--;
 
         announcement =
-            `💚 ${mention(actor.jid, sock)} recuperó *${recovered} HP*.`;
+            `💚 ${nativeTag(actor.jid, game.chat, sock)} recuperó *${recovered} HP*.`;
     }
 
     actor.mp = Math.min(
@@ -814,9 +806,9 @@ export default async function (
                 text: `🍓 *TOP DUELOS RPG*
 
 ${rows.map((user, index) =>
-    `${index + 1}. ${mention(user.player, sock, msg)} — ${user.wins} victorias`
+    `${index + 1}. ${nativeTag(user.player, chat, sock, msg)} — ${user.wins} victorias`
 ).join('\n')}`,
-                mentions: rows.map(user => user.player)
+                mentions: nativeIds(rows.map(user => user.player), chat, sock, msg)
             },
             { quoted: msg }
         );
@@ -951,9 +943,7 @@ ${rows.map((user, index) =>
             chat,
             {
                 text: result,
-                mentions: game.fighters.map(
-                    fighter => fighter.jid
-                )
+                mentions: nativeIds(game.fighters.map(fighter => fighter.jid), game.chat, sock)
             },
             { quoted: msg }
         );
@@ -1068,9 +1058,7 @@ ${rows.map((user, index) =>
                 {
                     text:
                         `${result.announcement}\n\n${text}`,
-                    mentions: game.fighters.map(
-                        fighter => fighter.jid
-                    )
+                    mentions: nativeIds(game.fighters.map(fighter => fighter.jid), game.chat, sock)
                 },
                 { quoted: msg }
             );
@@ -1144,9 +1132,9 @@ ${rows.map((user, index) =>
             chat,
             `🍓 *YAE DUELO RPG*
 
-⚔️ ${mention(sender, sock, msg)} ha desafiado a:
+⚔️ ${nativeTag(sender, chat, sock, msg)} ha desafiado a:
 
-🪷 ${mention(target, sock, msg)}
+🪷 ${nativeTag(target, chat, sock, msg)}
 
 ❤️ Vida inicial: 100 HP
 🔮 Maná inicial: 30 MP
@@ -1175,7 +1163,7 @@ ${rows.map((user, index) =>
                         `${getPrefix()}duelo rechazar ${newGame.id}`
                 }
             ],
-            [sender, target],
+            nativeIds([sender, target], chat, sock, msg),
             `Escribe ${getPrefix()}duelo aceptar`
         );
     }

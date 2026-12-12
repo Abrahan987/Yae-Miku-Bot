@@ -1,3 +1,4 @@
+import { createMentions } from './mentions.ts';
 import { displayUserName } from './display-name.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -554,6 +555,7 @@ export interface GachaContext {
     extra: any;
     participants: any[];
     displayName: (jid: string) => string;
+    tag: (jid: string) => string;
     raw: any;
     args: string[];
     chatId: string;
@@ -579,11 +581,13 @@ export function withGacha(handler: (ctx: GachaContext) => Promise<any>) {
             );
         }
 
+        const groupMentions = createMentions(msg.from, sock, msg);
         const ctx: GachaContext = {
             sock,
             msg,
             extra,
             participants: extra?.participants || [],
+            tag: jid => groupMentions.tag(jid),
             displayName: jid => displayUserName(jid, msg, sock),
             raw,
             args: extra.args || [],
@@ -591,7 +595,7 @@ export function withGacha(handler: (ctx: GachaContext) => Promise<any>) {
             userJid: msg.sender,
             reply: (title, body) => msg.reply(y(title, body)),
             send: (text, mentions = []) =>
-                sock.sendMessage(msg.from, { text, mentions }, raw ? { quoted: raw } : undefined)
+                sock.sendMessage(msg.from, { text, mentions: groupMentions.ids(mentions) }, raw ? { quoted: raw } : undefined)
         };
 
         try {

@@ -9,7 +9,7 @@ const VICTIM_COOLDOWN = 24 * 60 * 60 * 1000;
 const INACTIVE_TIME = 60 * 60 * 1000;
 const SUCCESS_CHANCE = 0.4;
 
-export default withGacha(async ({ displayName, sock, msg, chatId, userJid, extra, participants, reply, send }) => {
+export default withGacha(async ({ tag, displayName, sock, msg, chatId, userJid, extra, participants, reply, send }) => {
     const left = cdLeft(userJid, cd.rob(chatId));
     if (left > 0) return reply('ROBO', `Debes esperar *${fmtTime(left)}* para usar *${extra.command}* de nuevo.`);
 
@@ -47,5 +47,5 @@ export default withGacha(async ({ displayName, sock, msg, chatId, userJid, extra
     transferClaim(chatId, stolen.charId, userJid);
 
     const name = getCatalog().byId.get(stolen.charId)?.name || `ID:${stolen.charId}`;
-    return send(`❀ *${displayName(userJid)}* ha robado a *${name}* del harem de *${targetName}*.`, [target]);
+    return send(`❀ *${displayName(userJid)}* ha robado a *${name}* del harem de *${tag(target)}*.`, [target]);
 });

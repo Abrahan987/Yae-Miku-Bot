@@ -1,4 +1,4 @@
-import { displayUserName } from '../lib/display-name.ts';
+import { createMentions } from '../lib/mentions.ts';
 import { resolveTarget, isAdminP } from '../lib/participants.ts';
 import { decodeJid, UserJid, rememberParticipants } from '#simple';
 import { isOwner, warn } from '../lib/perms.ts';
@@ -19,6 +19,7 @@ export default async function (sock: any, msg: any, extra: any, _db: any, rawMsg
     }
 
     const chatId = msg.from || msg.chat;
+    const tags = createMentions(chatId, sock, msg, extra?.participants);
 
     try {
         if (extra.command === 'autoadmin') {
@@ -50,8 +51,8 @@ export default async function (sock: any, msg: any, extra: any, _db: any, rawMsg
             }
             extra.invalidateGroupCache?.(chatId);
             return sock.sendMessage(chatId, {
-                text: `✅ *NUEVO ADMINISTRADOR*\n\n🪷 ${displayUserName(target.id, msg, sock, target)} ahora es administrador del grupo.`,
-                mentions: [target.id]
+                text: `✅ *NUEVO ADMINISTRADOR*\n\n🪷 ${tags.tag(target.id)} ahora es administrador del grupo.`,
+                mentions: tags.ids([target.id])
             }, { quoted: msg });
         }
 
@@ -82,8 +83,8 @@ export default async function (sock: any, msg: any, extra: any, _db: any, rawMsg
             {
                 text:
                     `✅ *NUEVO ADMINISTRADOR*\n\n` +
-                    `🪷 ${displayUserName(target.id, msg, sock, target)} ahora es administrador del grupo.`,
-                mentions: [target.id]
+                    `🪷 ${tags.tag(target.id)} ahora es administrador del grupo.`,
+                mentions: tags.ids([target.id])
             },
             { quoted: msg }
         );

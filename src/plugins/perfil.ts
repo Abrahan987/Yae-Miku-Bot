@@ -1,4 +1,5 @@
 import { displayUserName } from '../lib/display-name.ts';
+import { createMentions } from '../lib/mentions.ts';
 import { db, getUser, updateUser, getWarnings } from '../lib/database.ts';
 import { getPartner, getMarriageDate, toJid } from '../lib/marry.ts';
 import { resolveTarget } from '../lib/participants.ts';
@@ -43,10 +44,11 @@ export default async function (sock: any, msg: any, extra: any) {
             warns = getWarnings(chatId, target);
         }
 
-        const mentions: string[] = [target];
+        const scope = createMentions(chatId, sock, msg);
+        const mentioned = [target];
 
         let caption =
-            `🍓͜ᩧ𑂳ᰍ  PERFIL\n\n` +
+            `🍓͜ᩧ𑂳ᰍ  PERFIL · ${scope.tag(target)}\n\n` +
             `🪷 Nombre: ${name}\n` +
             `📱 Número: ${number}\n` +
             `💰 Dinero: *¥${yen.toLocaleString()}*\n` +
@@ -56,10 +58,10 @@ export default async function (sock: any, msg: any, extra: any) {
         const partner = getPartner(target);
         if (partner) {
             const partnerJid = toJid(partner);
-            mentions.push(partnerJid);
+            mentioned.push(partnerJid);
             const since = getMarriageDate(target);
             const days = since ? Math.max(0, Math.floor((Date.now() - since) / 86400000)) : 0;
-            caption += `\n💍 Pareja: ${displayUserName(partnerJid, msg, sock)}`;
+            caption += `\n💍 Pareja: ${scope.tag(partnerJid)}`;
             caption += `\n💖 Casados hace: *${days} día${days === 1 ? '' : 's'}*`;
         } else {
             caption += `\n💍 Pareja: *Soltero/a*`;
@@ -70,6 +72,7 @@ export default async function (sock: any, msg: any, extra: any) {
             caption += `\n⚠️ Advertencias: *${warns}/3*`;
         }
 
+        const mentions = scope.ids(mentioned);
         let pp: string | null = null;
         try {
             pp = await sock.profilePictureUrl(target, 'image');

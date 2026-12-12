@@ -1,4 +1,4 @@
-import { displayUserName } from '../lib/display-name.ts';
+import { createMentions } from '../lib/mentions.ts';
 import { sendInteractiveList } from '../lib/interactive.ts';
 import { getUser, getUserBalance, adjustUserBalance, updateUser, getCooldown, setCooldown, getPremiumUntil, isPremiumUser, addPremium } from '../lib/database.ts';
 import { isOwner, deco, warn } from '../lib/perms.ts';
@@ -80,6 +80,7 @@ async function sendPremiumMenu(sock: any, msg: any) {
 }
 
 export default async function (sock: any, msg: any, extra: any, _db: any, rawMsg: any) {
+    const mentions = createMentions(msg.from, sock, msg);
     const sender = msg.sender;
     const args = extra.args;
     const mentioned = msg.mentionedJid || msg.mentions || [];
@@ -150,8 +151,8 @@ export default async function (sock: any, msg: any, extra: any, _db: any, rawMsg
             return sock.sendMessage(
                 msg.from,
                 {
-                    text: deco('𝙳𝙰𝚁𝙴𝙽𝙴𝚂', `🪷 Entregaste *¥${amount.toLocaleString()}* a ${displayUserName(recipient, msg, sock)}.\n> Nuevo saldo: *¥${newBalance.toLocaleString()}*`),
-                    mentions: [recipient]
+                    text: deco('𝙳𝙰𝚁𝙴𝙽𝙴𝚂', `🪷 Entregaste *¥${amount.toLocaleString()}* a ${mentions.tag(recipient)}.\n> Nuevo saldo: *¥${newBalance.toLocaleString()}*`),
+                    mentions: mentions.ids([recipient])
                 },
                 { quoted: msg }
             );
@@ -169,7 +170,7 @@ export default async function (sock: any, msg: any, extra: any, _db: any, rawMsg
             if (amount > (senderUser.bank || 0)) return msg.reply(`❌ No tienes suficientes yenes en el banco. Disponible: *¥${(senderUser.bank || 0).toLocaleString()}*`);
             updateUser(sender, { name: senderUser.name, yen: senderUser.yen, bank: (senderUser.bank || 0) - amount, banned: senderUser.banned });
             updateUser(recipient, { name: recipientUser.name, yen: recipientUser.yen, bank: (recipientUser.bank || 0) + amount, banned: recipientUser.banned });
-            return sock.sendMessage(msg.from, { text: `🏦 *TRANSFERENCIA*\n\nTransferiste *¥${amount.toLocaleString()}* al banco de ${displayUserName(recipient, msg, sock)}.\nBanco restante: *¥${((senderUser.bank || 0) - amount).toLocaleString()}*`, mentions: [recipient] }, { quoted: msg });
+            return sock.sendMessage(msg.from, { text: `🏦 *TRANSFERENCIA*\n\nTransferiste *¥${amount.toLocaleString()}* al banco de ${mentions.tag(recipient)}.\nBanco restante: *¥${((senderUser.bank || 0) - amount).toLocaleString()}*`, mentions: mentions.ids([recipient]) }, { quoted: msg });
         }
         if (!args.length || args[0].toLowerCase() === 'help') {
             return msg.reply(
@@ -225,7 +226,7 @@ export default async function (sock: any, msg: any, extra: any, _db: any, rawMsg
         updateUser(recipient, { name: recipientUser.name, yen: newRecipientBalance, banned: recipientUser.banned });
         setCooldown(sender, 'gift', now + 60 * 60 * 1000);
 
-        const recipientMention = displayUserName(recipient, msg, sock);
+        const recipientMention = mentions.tag(recipient);
 
         const text =
             `✅ *REGALO ENVIADO*\n\n` +
@@ -233,7 +234,7 @@ export default async function (sock: any, msg: any, extra: any, _db: any, rawMsg
             `👤 Destinatario: *${recipientMention}*\n\n` +
             `💰 Tu saldo: *¥${newSenderBalance.toLocaleString()}*\n\n` +
             `⏳ Próximo regalo en: *1 hora*`;
-        return sock.sendMessage(msg.from, { text, mentions: [recipient] }, { quoted: msg });
+        return sock.sendMessage(msg.from, { text, mentions: mentions.ids([recipient]) }, { quoted: msg });
     } catch (error: any) {
         console.error('[GIFT ERROR]:', error);
         return msg.reply('⚠️ Ocurrió un error al regalar dinero.');

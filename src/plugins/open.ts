@@ -1,4 +1,4 @@
-import { displayUserName } from '../lib/display-name.ts';
+import { createMentions } from '../lib/mentions.ts';
 
 export const command = ['open', 'abrir'];
 export const category = 'admin';
@@ -27,13 +27,12 @@ export default async function (sock: any, msg: any, extra: any) {
         if (error?.output?.statusCode === 401 || error?.output?.statusCode === 500 || error?.data === 401) {
             await sock.sendMessage(chatId, { react: { text: '❌', key: msg.key } });
 
-            const rawBotJid = sock.user?.id || '';
-            const botNum = rawBotJid.split(':')[0].split('@')[0];
-            const botJid = `${botNum}@s.whatsapp.net`;
+            const botJid = sock.user?.id;
+            const tags = createMentions(chatId, sock, msg, extra?.participants);
 
             return sock.sendMessage(chatId, {
-                text: `✧ ${displayUserName(botJid, msg, sock, sock.user)} debe ser administrador del grupo para poder abrirlo.`,
-                mentions: [botJid]
+                text: `✧ ${tags.tag(botJid)} debe ser administrador del grupo para poder abrirlo.`,
+                mentions: tags.ids([botJid])
             }, { quoted: msg });
         }
         return;

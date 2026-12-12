@@ -4,7 +4,7 @@ export const command = ['trade', 'intercambiar'];
 export const category = 'gacha';
 export const description = 'Intercambiar un personaje con otro usuario.';
 
-export default withGacha(async ({ displayName, chatId, userJid, extra, reply, send }) => {
+export default withGacha(async ({ tag, chatId, userJid, extra, reply, send }) => {
     const raw = afterCommand(extra);
     if (!raw.includes('/')) {
         return reply('INTERCAMBIO', `Debes especificar dos personajes para intercambiarlos.\n> Ejemplo » *${extra.command} Personaje1 / Personaje2*`);
@@ -27,7 +27,7 @@ export default withGacha(async ({ displayName, chatId, userJid, extra, reply, se
     pendingTrades.set(`${chatId}:${receiver}`, { from: userJid, to: receiver, give: give.id, get: get.id, expiresAt: Date.now() + 60000 });
 
     return send(
-        y('INTERCAMBIO', `*${displayName(receiver)}*, *${displayName(userJid)}* te ha enviado una solicitud de intercambio.\n\n✦ [${displayName(receiver)}] *${get.name}* (${charValue(get).toLocaleString()})\n✦ [${displayName(userJid)}] *${give.name}* (${charValue(give).toLocaleString()})\n\n✐ Para aceptar responde con *aceptar*. La solicitud expira en 60 segundos.`),
+        y('INTERCAMBIO', `*${tag(receiver)}*, *${tag(userJid)}* te ha enviado una solicitud de intercambio.\n\n✦ [${tag(receiver)}] *${get.name}* (${charValue(get).toLocaleString()})\n✦ [${tag(userJid)}] *${give.name}* (${charValue(give).toLocaleString()})\n\n✐ Para aceptar responde con *aceptar*. La solicitud expira en 60 segundos.`),
         [userJid, receiver]
     );
 });

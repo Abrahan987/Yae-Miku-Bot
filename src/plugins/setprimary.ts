@@ -1,6 +1,6 @@
-import { displayUserName } from '../lib/display-name.ts';
+import { createMentions } from '../lib/mentions.ts';
 import { getActiveBots } from '../lib/subbot.ts';
-import { getPrimary, setPrimary, clearPrimary, findActivePrimarySocket } from '../lib/primary.ts';
+import { getPrimary, setPrimary, clearPrimary } from '../lib/primary.ts';
 import { resolveTarget } from '../lib/participants.ts';
 
 export const command = ['setprimary'];
@@ -28,6 +28,7 @@ export default async function (sock: any, msg: any, extra: any) {
     if (subs.includes(sock)) return;
 
     const chatId = msg.from || msg.chat;
+    const tags = createMentions(chatId, sock, msg, extra?.participants);
     const p = (global as any).prefix?.[0] || '.';
     const arg = ((extra?.args || [])[0] || '').toLowerCase();
 
@@ -44,16 +45,17 @@ export default async function (sock: any, msg: any, extra: any) {
 
     if (!targetJid) {
         const actual = getPrimary(chatId);
-        const primarySocket = findActivePrimarySocket(actual) || sock;
-        const primaryName = actual
-            ? displayUserName(`${actual}@s.whatsapp.net`, msg, primarySocket)
+        const primaryJid = actual ? `${actual}@s.whatsapp.net` : undefined;
+        const primaryName = primaryJid
+            ? tags.tag(primaryJid)
             : 'Ninguno';
-        return msg.reply(
-            `🍓 Uso\n\n` +
+        return sock.sendMessage(chatId, {
+            text: `🍓 Uso\n\n` +
             `> ${p}setprimary @bot\n` +
             `> ${p}setprimary reset\n\n` +
-            `🪷 Primario actual: ${primaryName}`
-        );
+            `🪷 Primario actual: ${primaryName}`,
+            mentions: tags.ids(primaryJid ? [primaryJid] : [])
+        }, { quoted: msg });
     }
 
     try {
@@ -75,7 +77,8 @@ export default async function (sock: any, msg: any, extra: any) {
         }
 
         const botNumber = num(found.user?.id);
-        const botName = displayUserName(found.user?.id, msg, found, found.user);
+        const botJid = found.user.id;
+        const botName = tags.tag(botJid);
 
         if (!participants.some((pt: any) =>
             [pt?.id, pt?.lid, pt?.phoneNumber].map(num).map(strip).includes(strip(botNumber)) ||
@@ -85,7 +88,7 @@ export default async function (sock: any, msg: any, extra: any) {
         }
 
         if (getPrimary(chatId) === botNumber) {
-            return msg.reply(`🪷 ${botName} ya es el bot primario de este grupo.`);
+            return sock.sendMessage(chatId, { text: `🪷 ${botName} ya es el bot primario de este grupo.`, mentions: tags.ids([botJid]) }, { quoted: msg });
         }
 
         setPrimary(chatId, botNumber);
@@ -98,7 +101,7 @@ export default async function (sock: any, msg: any, extra: any) {
                     `🪷 ${botName} ahora es el bot primario de este grupo.\n` +
                     `📌 Solo él responderá a los comandos aquí.\n` +
                     `🔁 Si pierde su sesión, el siguiente bot activo que reciba actividad en el grupo tomará el relevo.`,
-                mentions: [`${botNumber}@s.whatsapp.net`]
+                mentions: tags.ids([botJid])
             },
             { quoted: msg }
         );

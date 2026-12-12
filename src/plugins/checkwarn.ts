@@ -1,4 +1,4 @@
-import { displayUserName } from '../lib/display-name.ts';
+import { createMentions } from '../lib/mentions.ts';
 import { getWarnings } from '../lib/database.ts';
 import { resolveTarget } from '../lib/participants.ts';
 
@@ -14,6 +14,7 @@ export default async function (sock: any, msg: any, extra: any) {
     }
 
     const chatId = msg.from || msg.chat || extra?.chat;
+    const tags = createMentions(chatId, sock, msg, extra?.participants);
 
     try {
         const { raw, target: targetParticipant, key: warnKey } =
@@ -38,9 +39,9 @@ export default async function (sock: any, msg: any, extra: any) {
             {
                 text:
                     `⚠️ 𝙴𝚂𝚃𝙰𝙳𝙾 𝙳𝙴 𝙰𝙳𝚅𝙴𝚁𝚃𝙴𝙽𝙲𝙸𝙰𝚂\n\n` +
-                    `🪷 ${displayUserName(targetParticipant.id, msg, sock, targetParticipant)}\n` +
+                    `🪷 ${tags.tag(targetParticipant.id)}\n` +
                     `📌 𝚃𝚒𝚎𝚗𝚎 ${warnings}/3 𝚊𝚍𝚟𝚎𝚛𝚝𝚎𝚗𝚌𝚒𝚊𝚜.`,
-                mentions: [targetParticipant.id]
+                mentions: tags.ids([targetParticipant.id])
             },
             { quoted: msg }
         );

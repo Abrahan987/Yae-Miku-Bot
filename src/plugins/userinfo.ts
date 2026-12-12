@@ -1,5 +1,7 @@
 import { displayUserName } from '../lib/display-name.ts';
+import { createMentions } from '../lib/mentions.ts';
 import { UserJid } from '#simple';
+import { findParticipant } from '../lib/participants.ts';
 
 export const command = ['userinfo', 'info', 'datos'];
 export const category = 'utils';
@@ -30,14 +32,10 @@ export default async function (sock: any, msg: any) {
         if (msg.isGroup) {
             try {
                 const metadata = await sock.groupMetadata(msg.from);
-                const wanted = num(raw);
                 let resolved = raw;
                 try { resolved = UserJid(sock, msg.from, raw) || raw; } catch {}
-                const wantedAlt = num(resolved);
 
-                const p = (metadata?.participants || []).find((x: any) =>
-                    [x.id, x.lid, x.phoneNumber].map(num).some((n) => n && (n === wanted || n === wantedAlt))
-                );
+                const p = findParticipant(metadata?.participants || [], raw, resolved);
 
                 if (p) {
                     if (p.phoneNumber) jid = p.phoneNumber;
@@ -71,6 +69,8 @@ export default async function (sock: any, msg: any) {
             status = (Array.isArray(s) ? s[0]?.status?.status : s?.status) || 'Sin estado';
         } catch {}
 
+        const tags = createMentions(msg.from, sock, msg, participant ? [participant] : undefined);
+        const knownName = displayUserName(target, msg, sock, participant);
         const text = [
             `${(global as any).namebot}`,
             '',
@@ -79,7 +79,8 @@ export default async function (sock: any, msg: any) {
             `📱 *Número:* +${number || 'No disponible'}`,
             `🆔 *JID:* ${jidShow}`,
             `🔐 *LID:* ${lidShow}`,
-            `👤 *Nombre:* ${displayUserName(target, msg, sock, participant)}`,
+            `👤 *Usuario:* ${tags.tag(target)}`,
+            ...(knownName === 'Usuario' ? [] : [`*Nombre:* ${knownName}`]),
             `📝 *Estado:* ${status}`,
             `📸 *Foto:* ${profileUrl ? 'Disponible' : 'Sin foto'}`,
             '',
@@ -89,12 +90,12 @@ export default async function (sock: any, msg: any) {
         if (profileUrl) {
             return sock.sendMessage(
                 msg.from,
-                { image: { url: profileUrl }, caption: text, mentions: [target] },
+                { image: { url: profileUrl }, caption: text, mentions: tags.ids([target]) },
                 { quoted: msg }
             );
         }
 
-        return sock.sendMessage(msg.from, { text, mentions: [target] }, { quoted: msg });
+        return sock.sendMessage(msg.from, { text, mentions: tags.ids([target]) }, { quoted: msg });
     } catch (error: any) {
         console.error('[USERINFO ERROR]:', error);
         return msg.reply(`🍥 Ocurrió un error al obtener la información del usuario.\n\n📌 ${error?.message || String(error)}`);

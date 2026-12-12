@@ -1,4 +1,4 @@
-import { displayUserName } from '../lib/display-name.ts';
+import { createMentions } from '../lib/mentions.ts';
 import { getUser, updateUser, getCooldown, setCooldown } from '../lib/database.ts';
 import { resolveTarget } from '../lib/participants.ts';
 
@@ -26,6 +26,7 @@ export default async function (sock: any, msg: any, extra: any) {
         return msg.reply('🍓 Este comando solo funciona en grupos.');
     }
 
+    const mentions = createMentions(msg.from, sock, msg);
     const sender = msg.sender;
 
     try {
@@ -65,7 +66,7 @@ export default async function (sock: any, msg: any, extra: any) {
         }
 
         const chance = Math.random();
-        const targetName = displayUserName(target, msg, sock);
+        const targetName = mentions.tag(target);
 
         setCooldown(sender, 'steal', now + 2 * 60 * 60 * 1000);
 
@@ -92,7 +93,7 @@ export default async function (sock: any, msg: any, extra: any) {
                 `💰 Tu saldo: *¥${newSenderBalance.toLocaleString()}*\n` +
                 `⏳ Próximo robo en: *2 horas*\n\n` +
                 `📌 ¡Suerte en tu próximo robo!`;
-            return sock.sendMessage(msg.from, { text, mentions: [target] }, { quoted: msg });
+            return sock.sendMessage(msg.from, { text, mentions: mentions.ids([target]) }, { quoted: msg });
         } else {
             const loss = Math.floor(Math.random() * (2000 - 500 + 1)) + 500;
             const newSenderBalance = Math.max(0, (sender_user.yen || 0) - loss);

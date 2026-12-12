@@ -21,7 +21,7 @@ test('WhatsApp usernames and display names', async t => {
     db.prepare('INSERT INTO whatsapp_names VALUES (?, ?)').run('10000001@lid', 'Legacy Name');
     await database.loadDB();
 
-    const { displayUserName, rememberMessageName, rememberSender, rememberContacts, rememberGroupParticipants } =
+    const { displayUserName, rememberMessageName, rememberSender, rememberContacts, rememberGroupParticipants, rememberHistory } =
         await import('../src/lib/display-name.ts');
     const phone = '12345678@s.whatsapp.net';
     const alias = '87654321@lid';
@@ -95,7 +95,40 @@ test('WhatsApp usernames and display names', async t => {
         assert.equal(displayUserName(other), 'Usuario');
     });
 
-    await t.test('tagall prints the proper label while sending every original WhatsApp mention', async () => {
+    await t.test('uses public names from history, including authors of group messages, across verified aliases', async () => {
+        const pn = '70000001@s.whatsapp.net';
+        const lid = '81000001@lid';
+        const historyAuthor = { remoteJid: group, participant: lid, fromMe: false };
+        rememberHistory({
+            lidPnMappings: [{ pn, lid }],
+            contacts: [{ id: pn, name: 'Private address book' }],
+            messages: [{ key: historyAuthor, pushName: 'Alba' }]
+        });
+        const fresh = await import('../src/lib/display-name.ts?history-names');
+        assert.equal(fresh.displayUserName(pn), 'Alba');
+        assert.equal(fresh.displayUserName(lid), 'Alba');
+        assert.equal(fresh.displayUserName('81000001@s.whatsapp.net'), 'Usuario');
+        rememberSender({ key: { remoteJid: pn }, verifiedBizName: 'Alba Arte' });
+        rememberHistory({ messages: [{ key: historyAuthor, pushName: 'Nombre anterior' }] });
+        rememberContacts([{ id: lid, notify: 'Nombre anterior' }], 'update');
+        assert.equal(fresh.displayUserName(lid), 'Alba Arte');
+        assert.equal(fresh.displayUserName(pn), 'Alba Arte');
+    });
+
+    await t.test('skips outgoing and broadcast messages and preserves a removed username during history import', () => {
+        const id = '70000002@lid';
+        rememberContacts([{ id, username: 'luz.arte', notify: 'Luz' }]);
+        rememberContacts([{ id, username: '' }]);
+        rememberHistory({ contacts: [{ id, username: 'luz.antes', notify: 'Luz vieja' }], messages: [
+            { key: { remoteJid: '70000003@lid', fromMe: true }, pushName: 'Yae' },
+            { key: { remoteJid: 'status@broadcast', participant: '70000004@lid' }, pushName: 'Sin autor de chat' }
+        ] });
+        assert.equal(displayUserName(id), 'Luz');
+        assert.equal(displayUserName('70000003@lid'), 'Usuario');
+        assert.equal(displayUserName('70000004@lid'), 'Usuario');
+    });
+
+    await t.test('tagall sends one native inline mention per participant even without a public name', async () => {
         const { default: tagall } = await import('../src/plugins/tagall.ts');
         rememberSender(msg);
         rememberMessageName('@Mar López', '22222222@lid');
@@ -106,8 +139,11 @@ test('WhatsApp usernames and display names', async t => {
             sendMessage: async (_to, message) => { sent = message; }
         };
         await tagall(sock, msg, { args: [] });
-        assert.match(sent.text, /> @ana\.luz\n> Mar López\n> Usuario\n/u);
-        assert.doesNotMatch(sent.text, /12345678|87654321|22222222|@Usuario/);
-        assert.deepEqual(sent.mentions, participants.map(p => p.id));
+        const { generateWAMessageContent, proto } = await import('baileys');
+        const content = await generateWAMessageContent(sent, {});
+        const wire = proto.Message.decode(proto.Message.encode(content).finish()).extendedTextMessage;
+        assert.match(wire.text, /> @87654321\n> @22222222\n> @12345678\n/u);
+        assert.doesNotMatch(wire.text, /Usuario/);
+        assert.deepEqual(wire.contextInfo.mentionedJid, participants.map(p => p.id));
     });
 });

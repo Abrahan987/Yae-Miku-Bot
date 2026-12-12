@@ -1,4 +1,4 @@
-import { displayUserName } from '../lib/display-name.ts';
+import { createMentions } from '../lib/mentions.ts';
 
 import { getTopActive } from '../lib/database.ts';
 
@@ -55,6 +55,7 @@ export default async function (
             );
         }
 
+        const tags = createMentions(chatId, sock, msg, extra?.participants);
         let rankingText =
             `ᅟㅤ 𓈒    |꛱ ᷼ |꛱ ᷼ |ㅤֵㅤ  ̄ 𐇽 🍓 ㅤ࣫ㅤ|꛱ ᷼ |꛱ ᷼ |ㅤ 𓈒\n\n` +
             `${global.namebot}\n` +
@@ -95,7 +96,7 @@ export default async function (
                 const jid =
                     user.jid || '';
 
-                const name = displayUserName(jid, msg, sock);
+                const name = tags.tag(jid);
 
                 const messages =
                     Number(
@@ -115,13 +116,7 @@ export default async function (
             chatId,
             {
                 text: rankingText,
-                mentions:
-                    topUsers
-                        .map(
-                            (user: any) =>
-                                user.jid
-                        )
-                        .filter(Boolean)
+                mentions: tags.ids(topUsers.map((user: any) => user.jid))
             },
             {
                 quoted: msg

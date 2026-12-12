@@ -1,4 +1,4 @@
-import { displayUserName } from '../lib/display-name.ts';
+import { createMentions } from '../lib/mentions.ts';
 import { getPartner, marry, divorce, toNum, toJid } from '../lib/marry.ts';
 import { resolveTarget } from '../lib/participants.ts';
 
@@ -20,7 +20,11 @@ export default async function (sock: any, msg: any, extra: any) {
     const p = (global as any).prefix?.[0] || '.';
     const cmd = String(extra?.command || '').toLowerCase();
     const me = toNum(msg.sender);
-    const nameOf = (num: string) => displayUserName(toJid(num), msg, sock);
+    const mentions = createMentions(chatId, sock, msg);
+    const liveJids = new Map<string, string>([[me, msg.sender]]);
+    const jidOf = (num: string) => liveJids.get(num) || toJid(num);
+    const tag = (num: string) => mentions.tag(jidOf(num));
+    const recipients = (...nums: string[]) => mentions.ids(nums.map(jidOf));
 
     // ---------- DIVORCIO ----------
     if (cmd === 'divorce' || cmd === 'divorciarse') {
@@ -31,8 +35,8 @@ export default async function (sock: any, msg: any, extra: any) {
         return sock.sendMessage(
             chatId,
             {
-                text: deco('𝙳𝙸𝚅𝙾𝚁𝙲𝙸𝙾', `💔 ${nameOf(me)} y ${nameOf(ex)} ya no están casados.`),
-                mentions: [toJid(me), toJid(ex)]
+                text: deco('𝙳𝙸𝚅𝙾𝚁𝙲𝙸𝙾', `💔 ${tag(me)} y ${tag(ex)} ya no están casados.`),
+                mentions: recipients(me, ex)
             },
             { quoted: msg }
         );
@@ -50,11 +54,13 @@ export default async function (sock: any, msg: any, extra: any) {
     }
 
     try {
-        const target = toNum(resolved.key || resolved.resolved);
+        const targetJid = resolved.key || resolved.resolved;
+        const target = toNum(targetJid);
 
         if (!target) {
             return sock.sendMessage(chatId, { text: deco('𝙼𝙰𝚁𝚁𝚈', '🪷 No pude identificar a esa persona.') }, { quoted: msg });
         }
+        liveJids.set(target, targetJid);
         if (target === me) {
             return sock.sendMessage(chatId, { text: deco('𝙼𝙰𝚁𝚁𝚈', '🪷 No puedes casarte contigo mismo.') }, { quoted: msg });
         }
@@ -63,7 +69,7 @@ export default async function (sock: any, msg: any, extra: any) {
         if (myPartner) {
             return sock.sendMessage(
                 chatId,
-                { text: deco('𝙼𝙰𝚁𝚁𝚈', `🪷 Ya estás casado con ${nameOf(myPartner)}.\n> Usa ${p}divorce si quieres terminar.`), mentions: [toJid(myPartner)] },
+                { text: deco('𝙼𝙰𝚁𝚁𝚈', `🪷 Ya estás casado con ${tag(myPartner)}.\n> Usa ${p}divorce si quieres terminar.`), mentions: recipients(myPartner) },
                 { quoted: msg }
             );
         }
@@ -72,7 +78,7 @@ export default async function (sock: any, msg: any, extra: any) {
         if (theirPartner) {
             return sock.sendMessage(
                 chatId,
-                { text: deco('𝙼𝙰𝚁𝚁𝚈', `🪷 ${nameOf(target)} ya está casado con ${nameOf(theirPartner)}.`), mentions: [toJid(target), toJid(theirPartner)] },
+                { text: deco('𝙼𝙰𝚁𝚁𝚈', `🪷 ${tag(target)} ya está casado con ${tag(theirPartner)}.`), mentions: recipients(target, theirPartner) },
                 { quoted: msg }
             );
         }
@@ -85,8 +91,8 @@ export default async function (sock: any, msg: any, extra: any) {
             return sock.sendMessage(
                 chatId,
                 {
-                    text: deco('𝙼𝙰𝚁𝚁𝚈', `💍 ¡Se han casado!\n\n🪷 ${nameOf(me)} 💖 ${nameOf(target)}\n\nAhora aparecerán como pareja en su perfil.`),
-                    mentions: [toJid(me), toJid(target)]
+                    text: deco('𝙼𝙰𝚁𝚁𝚈', `💍 ¡Se han casado!\n\n🪷 ${tag(me)} 💖 ${tag(target)}\n\nAhora aparecerán como pareja en su perfil.`),
+                    mentions: recipients(me, target)
                 },
                 { quoted: msg }
             );
@@ -99,11 +105,11 @@ export default async function (sock: any, msg: any, extra: any) {
             {
                 text: deco(
                     '𝙿𝚁𝙾𝙿𝚄𝙴𝚂𝚃𝙰',
-                    `💌 ${nameOf(me)} le propuso matrimonio a ${nameOf(target)}.\n\n` +
+                    `💌 ${tag(me)} le propuso matrimonio a ${tag(target)}.\n\n` +
                     `🪷 Para aceptar, usa *${p}marry* y menciona a quien te hizo la propuesta.\n` +
                     `⏳ La propuesta expira en 2 minutos.`
                 ),
-                mentions: [toJid(me), toJid(target)]
+                mentions: recipients(me, target)
             },
             { quoted: msg }
         );
