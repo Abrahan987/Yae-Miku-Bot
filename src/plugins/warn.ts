@@ -47,7 +47,7 @@ export default async function (sock: any, msg: any, extra: any) {
                 {
                     text:
                         `🚨 *ADVERTENCIA MÁXIMA ALCANZADA*\n\n` +
-                        `🪷 @${displayUserName(target.id, msg, sock, target)} ha recibido 3 advertencias.\n` +
+                        `🪷 ${displayUserName(target.id, msg, sock, target)} ha recibido 3 advertencias.\n` +
                         `❌ Se ha expulsado automáticamente.`,
                     mentions: [target.id]
                 },
@@ -60,7 +60,7 @@ export default async function (sock: any, msg: any, extra: any) {
             {
                 text:
                     `⚠️ *ADVERTENCIA*\n\n` +
-                    `🪷 @${displayUserName(target.id, msg, sock, target)}\n` +
+                    `🪷 ${displayUserName(target.id, msg, sock, target)}\n` +
                     `📌 Tiene ${total}/3 advertencias.`,
                 mentions: [target.id]
             },

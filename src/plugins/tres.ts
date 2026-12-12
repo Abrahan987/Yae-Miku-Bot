@@ -222,8 +222,8 @@ function finishGame(
 
 🤝 ¡La partida terminó en empate!
 
-❌ @${displayUserName(game.x, undefined, sock)}
-⭕ @${displayUserName(game.o, undefined, sock)}
+❌ ${displayUserName(game.x, undefined, sock)}
+⭕ ${displayUserName(game.o, undefined, sock)}
 
 💰 Recompensas:
 ${rewardX ? '❌ +25 yenes' : '❌ Sin recompensa'}
@@ -244,8 +244,8 @@ ${rewardO ? '⭕ +25 yenes' : '⭕ Sin recompensa'}
 
 🏆 ¡Tenemos un ganador!
 
-👑 @${displayUserName(winnerJid, undefined, sock)}
-💔 @${displayUserName(loserJid, undefined, sock)}
+👑 ${displayUserName(winnerJid, undefined, sock)}
+💔 ${displayUserName(loserJid, undefined, sock)}
 
 ${reason ? `🍥 Motivo: ${reason}\n` : ''}
 ${rewarded ? '💰 Premio: +100 yenes' : '🍥 Límite diario de recompensas alcanzado.'}
@@ -288,12 +288,12 @@ function gameText(sock: any, game: Game): string {
 
     return `🍓 *YAE TRES EN RAYA*
 
-❌ @${displayUserName(game.x, undefined, sock)}
-⭕ @${displayUserName(game.o, undefined, sock)}
+❌ ${displayUserName(game.x, undefined, sock)}
+⭕ ${displayUserName(game.o, undefined, sock)}
 
 ${renderBoard(game.board)}
 
-🎮 Turno de: @${displayUserName(current, undefined, sock)}
+🎮 Turno de: ${displayUserName(current, undefined, sock)}
 🌸 Ficha: ${game.turn === 'X' ? '❌' : '⭕'}
 
 ⏳ Tienes 60 segundos para jugar.`;
@@ -569,7 +569,7 @@ export default async function (
         }
 
         const lines = stats.map((user, index) =>
-            `${index + 1}. @${displayUserName(user.player, msg, sock)} — ${user.wins} victorias`
+            `${index + 1}. ${displayUserName(user.player, msg, sock)} — ${user.wins} victorias`
         );
 
         return sock.sendMessage(
@@ -822,9 +822,9 @@ export default async function (
             chat,
             `🍓 *YAE TRES EN RAYA*
 
-❌ @${displayUserName(sender, msg, sock)} ha retado a:
+❌ ${displayUserName(sender, msg, sock)} ha retado a:
 
-⭕ @${displayUserName(target, msg, sock)}
+⭕ ${displayUserName(target, msg, sock)}
 
 🎮 ¿Aceptas el desafío?
 

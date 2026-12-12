@@ -1,7 +1,7 @@
 import './config.ts';
 import type { WASocket } from 'baileys';
 import { serialize, UserJid, decodeJid, learnLid } from '#simple';
-import { displayUserName, rememberGroupParticipants, rememberMessageName } from './src/lib/display-name.ts';
+import { displayUserName, rememberContacts, rememberGroupParticipants, rememberSender } from './src/lib/display-name.ts';
 import { getUser, getGroup, updateUser, incrementCommandCount, incrementMessageCount, getSetting, isGroupUserMuted, getGroupRestriction } from '#db';
 import { commandMap, pluginData } from '#loader';
 import {
@@ -269,8 +269,8 @@ async function handleAntilink(sock: any, msg: any, rawMsg: any, text: string, al
                 text: yae(
                     '𝙰𝙽𝚃𝙸𝙻𝙸𝙽𝙺',
                     kicked
-                        ? `@${name} envió un *link de WhatsApp*. Mensaje eliminado y usuario expulsado.`
-                        : `@${name} envió un *link de WhatsApp*. Mensaje eliminado, pero no pude expulsarlo (el bot debe ser *administrador*).`
+                        ? `${name} envió un *link de WhatsApp*. Mensaje eliminado y usuario expulsado.`
+                        : `${name} envió un *link de WhatsApp*. Mensaje eliminado, pero no pude expulsarlo (el bot debe ser *administrador*).`
                 ),
                 mentions: [mention]
             }).catch(() => {});
@@ -278,7 +278,7 @@ async function handleAntilink(sock: any, msg: any, rawMsg: any, text: string, al
         }
 
         void sock.sendMessage(msg.from, {
-            text: yae('𝙰𝙽𝚃𝙸𝙻𝙸𝙽𝙺', `@${name} los links no están permitidos en este grupo.`),
+            text: yae('𝙰𝙽𝚃𝙸𝙻𝙸𝙽𝙺', `${name} los links no están permitidos en este grupo.`),
             mentions: [mention]
         }).catch(() => {});
         return true;
@@ -386,6 +386,9 @@ export function handler(sock: WASocket) {
         (sock.ev as any).on(name, (...args: any[]) => runWithBot(sock, () => fn(...args)));
 
     on('connection.update', ({ connection }: any) => trackBotConnection(sock, connection));
+    on('contacts.upsert', rememberContacts);
+    on('contacts.update', rememberContacts);
+    on('messaging-history.set', ({ contacts }) => rememberContacts(contacts || []));
 
     async function resolveGroupPrimary(chatId: string): Promise<string> {
         let primary = getPrimary(chatId);
@@ -405,6 +408,7 @@ export function handler(sock: WASocket) {
             if (!chatId.endsWith('@g.us')) return;
 
             invalidateGroupCache(chatId);
+            rememberGroupParticipants(update.participants || []);
             if (action !== 'add' && action !== 'remove') return;
 
             const primary = await resolveGroupPrimary(chatId);
@@ -414,7 +418,6 @@ export function handler(sock: WASocket) {
             const config = getWelcomeConfig(chatId, kind);
             if (!config.enabled) return;
 
-            rememberGroupParticipants(update.participants || []);
             const ids: string[] = (update.participants || [])
                 .map((p: any) => (typeof p === 'string' ? p : p?.id || ''))
                 .filter(Boolean);
@@ -443,7 +446,7 @@ export function handler(sock: WASocket) {
                 if (isRecentEvent(`${chatId}:${action}:${resolved}`)) continue;
 
                 const values: Record<string, string> = {
-                    user: `@${displayUserName(resolved, undefined, sock)}`,
+                    user: displayUserName(resolved, undefined, sock),
                     group: subject,
                     members: String(members)
                 };
@@ -481,13 +484,9 @@ export function handler(sock: WASocket) {
 
                 await learnSenderIdentity(sock, rawMsg);
                 const msg = serialize(sock, rawMsg);
-                if (msg && !rawMsg.key.fromMe && rawMsg.pushName) {
-                    const key = rawMsg.key;
-                    const aliases = msg.isGroup
-                        ? [key.participant, key.participantAlt, key.participantPn]
-                        : [key.remoteJid, key.remoteJidAlt];
+                if (msg) {
                     try {
-                        rememberMessageName(rawMsg.pushName, msg.sender, ...aliases);
+                        rememberSender(msg);
                     } catch (error) {
                         console.error('[DISPLAY NAME]', error);
                     }

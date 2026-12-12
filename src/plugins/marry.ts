@@ -31,7 +31,7 @@ export default async function (sock: any, msg: any, extra: any) {
         return sock.sendMessage(
             chatId,
             {
-                text: deco('𝙳𝙸𝚅𝙾𝚁𝙲𝙸𝙾', `💔 @${nameOf(me)} y @${nameOf(ex)} ya no están casados.`),
+                text: deco('𝙳𝙸𝚅𝙾𝚁𝙲𝙸𝙾', `💔 ${nameOf(me)} y ${nameOf(ex)} ya no están casados.`),
                 mentions: [toJid(me), toJid(ex)]
             },
             { quoted: msg }
@@ -63,7 +63,7 @@ export default async function (sock: any, msg: any, extra: any) {
         if (myPartner) {
             return sock.sendMessage(
                 chatId,
-                { text: deco('𝙼𝙰𝚁𝚁𝚈', `🪷 Ya estás casado con @${nameOf(myPartner)}.\n> Usa ${p}divorce si quieres terminar.`), mentions: [toJid(myPartner)] },
+                { text: deco('𝙼𝙰𝚁𝚁𝚈', `🪷 Ya estás casado con ${nameOf(myPartner)}.\n> Usa ${p}divorce si quieres terminar.`), mentions: [toJid(myPartner)] },
                 { quoted: msg }
             );
         }
@@ -72,7 +72,7 @@ export default async function (sock: any, msg: any, extra: any) {
         if (theirPartner) {
             return sock.sendMessage(
                 chatId,
-                { text: deco('𝙼𝙰𝚁𝚁𝚈', `🪷 @${nameOf(target)} ya está casado con @${nameOf(theirPartner)}.`), mentions: [toJid(target), toJid(theirPartner)] },
+                { text: deco('𝙼𝙰𝚁𝚁𝚈', `🪷 ${nameOf(target)} ya está casado con ${nameOf(theirPartner)}.`), mentions: [toJid(target), toJid(theirPartner)] },
                 { quoted: msg }
             );
         }
@@ -85,7 +85,7 @@ export default async function (sock: any, msg: any, extra: any) {
             return sock.sendMessage(
                 chatId,
                 {
-                    text: deco('𝙼𝙰𝚁𝚁𝚈', `💍 ¡Se han casado!\n\n🪷 @${nameOf(me)} 💖 @${nameOf(target)}\n\nAhora aparecerán como pareja en su perfil.`),
+                    text: deco('𝙼𝙰𝚁𝚁𝚈', `💍 ¡Se han casado!\n\n🪷 ${nameOf(me)} 💖 ${nameOf(target)}\n\nAhora aparecerán como pareja en su perfil.`),
                     mentions: [toJid(me), toJid(target)]
                 },
                 { quoted: msg }
@@ -99,7 +99,7 @@ export default async function (sock: any, msg: any, extra: any) {
             {
                 text: deco(
                     '𝙿𝚁𝙾𝙿𝚄𝙴𝚂𝚃𝙰',
-                    `💌 @${nameOf(me)} le propuso matrimonio a @${nameOf(target)}.\n\n` +
+                    `💌 ${nameOf(me)} le propuso matrimonio a ${nameOf(target)}.\n\n` +
                     `🪷 Para aceptar, usa *${p}marry* y menciona a quien te hizo la propuesta.\n` +
                     `⏳ La propuesta expira en 2 minutos.`
                 ),

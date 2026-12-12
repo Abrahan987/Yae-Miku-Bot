@@ -45,7 +45,7 @@ export default async function (sock: any, msg: any, extra: any) {
             {
                 text:
                     `✅ *ADMINISTRADOR REMOVIDO*\n\n` +
-                    `🪷 @${displayUserName(target.id, msg, sock, target)} ya no es administrador.`,
+                    `🪷 ${displayUserName(target.id, msg, sock, target)} ya no es administrador.`,
                 mentions: [target.id]
             },
             { quoted: msg }

@@ -32,6 +32,18 @@ export async function loadDB() {
             name TEXT NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS whatsapp_usernames (
+            revision INTEGER PRIMARY KEY,
+            jid TEXT NOT NULL UNIQUE,
+            username TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS whatsapp_name_aliases (
+            lid TEXT PRIMARY KEY,
+            phone TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_whatsapp_name_phone ON whatsapp_name_aliases (phone);
+
         CREATE TABLE IF NOT EXISTS groups (
             jid TEXT PRIMARY KEY,
             welcome INTEGER DEFAULT 0,

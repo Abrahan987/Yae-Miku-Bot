@@ -47,7 +47,7 @@ export default async function (sock: any, msg: any, extra: any) {
 
         let caption =
             `🍓͜ᩧ𑂳ᰍ  PERFIL\n\n` +
-            `🪷 Nombre: @${name}\n` +
+            `🪷 Nombre: ${name}\n` +
             `📱 Número: ${number}\n` +
             `💰 Dinero: *¥${yen.toLocaleString()}*\n` +
             `🏆 Ranking: *#${rankRow?.pos ?? 1}* de ${totalRow?.total ?? 1}`;
@@ -59,7 +59,7 @@ export default async function (sock: any, msg: any, extra: any) {
             mentions.push(partnerJid);
             const since = getMarriageDate(target);
             const days = since ? Math.max(0, Math.floor((Date.now() - since) / 86400000)) : 0;
-            caption += `\n💍 Pareja: @${displayUserName(partnerJid, msg, sock)}`;
+            caption += `\n💍 Pareja: ${displayUserName(partnerJid, msg, sock)}`;
             caption += `\n💖 Casados hace: *${days} día${days === 1 ? '' : 's'}*`;
         } else {
             caption += `\n💍 Pareja: *Soltero/a*`;

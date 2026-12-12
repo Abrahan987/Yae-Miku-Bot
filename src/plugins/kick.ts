@@ -79,7 +79,7 @@ export default async function (sock: any, msg: any, extra: any) {
             {
                 text:
                     `✅ *MIEMBRO EXPULSADO*\n\n` +
-                    `🪷 @${nombre} fue expulsado del grupo.`,
+                    `🪷 ${nombre} fue expulsado del grupo.`,
                 mentions: [removeJid]
             },
             { quoted: msg }

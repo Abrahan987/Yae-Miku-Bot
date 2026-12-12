@@ -23,7 +23,7 @@ export default async function (sock: any, msg: any, extra: any) {
 
         let texto = `🪷 *TOP MENSAJES*\n\n`;
         top.forEach((u: any, i: number) => {
-            texto += `🍓 ${i + 1}. @${displayUserName(u.jid, msg, sock)} » ${u.message_count}\n`;
+            texto += `🍓 ${i + 1}. ${displayUserName(u.jid, msg, sock)} » ${u.message_count}\n`;
         });
 
         return sock.sendMessage(

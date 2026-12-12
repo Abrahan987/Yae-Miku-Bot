@@ -96,7 +96,7 @@ function getBotId(sock: any): string {
 }
 
 function mention(jid: string, sock: any, msg?: any): string {
-    return `@${displayUserName(jid, msg, sock)}`;
+    return displayUserName(jid, msg, sock);
 }
 
 function gameKey(game: Game): string {

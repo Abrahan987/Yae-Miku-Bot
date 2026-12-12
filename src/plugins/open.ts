@@ -32,7 +32,7 @@ export default async function (sock: any, msg: any, extra: any) {
             const botJid = `${botNum}@s.whatsapp.net`;
 
             return sock.sendMessage(chatId, {
-                text: `✧ @${displayUserName(botJid, msg, sock, sock.user)} debe ser administrador del grupo para poder abrirlo.`,
+                text: `✧ ${displayUserName(botJid, msg, sock, sock.user)} debe ser administrador del grupo para poder abrirlo.`,
                 mentions: [botJid]
             }, { quoted: msg });
         }

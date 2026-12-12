@@ -33,7 +33,7 @@ export default async function (sock: any, msg: any, extra: any) {
     const textToSend = text.replace(token, (match: string, number?: string) => {
         if (!number || !byNumber.has(number)) return match;
         const jid = byNumber.get(number);
-        return jid ? '@' + displayUserName(jid, msg, sock) : '@Usuario';
+        return jid ? displayUserName(jid, msg, sock) : 'Usuario';
     });
 
     try {

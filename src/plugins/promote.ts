@@ -50,7 +50,7 @@ export default async function (sock: any, msg: any, extra: any, _db: any, rawMsg
             }
             extra.invalidateGroupCache?.(chatId);
             return sock.sendMessage(chatId, {
-                text: `✅ *NUEVO ADMINISTRADOR*\n\n🪷 @${displayUserName(target.id, msg, sock, target)} ahora es administrador del grupo.`,
+                text: `✅ *NUEVO ADMINISTRADOR*\n\n🪷 ${displayUserName(target.id, msg, sock, target)} ahora es administrador del grupo.`,
                 mentions: [target.id]
             }, { quoted: msg });
         }
@@ -82,7 +82,7 @@ export default async function (sock: any, msg: any, extra: any, _db: any, rawMsg
             {
                 text:
                     `✅ *NUEVO ADMINISTRADOR*\n\n` +
-                    `🪷 @${displayUserName(target.id, msg, sock, target)} ahora es administrador del grupo.`,
+                    `🪷 ${displayUserName(target.id, msg, sock, target)} ahora es administrador del grupo.`,
                 mentions: [target.id]
             },
             { quoted: msg }

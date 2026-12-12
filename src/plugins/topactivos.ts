@@ -103,7 +103,7 @@ export default async function (
                     ) || 0;
 
                 rankingText +=
-                    `${medal} #${position} • @${name}\n` +
+                    `${medal} #${position} • ${name}\n` +
                     `   💬 ${messages} mensajes\n\n`;
             }
         );

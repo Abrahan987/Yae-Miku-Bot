@@ -30,7 +30,7 @@ export default async function (sock: any, msg: any, extra: any) {
             {
                 text:
                     `🪷 *CONTADOR DE MENSAJES*\n\n` +
-                    `🍓 @${displayUserName(who, msg, sock, resolved.target)}\n` +
+                    `🍓 ${displayUserName(who, msg, sock, resolved.target)}\n` +
                     `📌 Total: ${row?.message_count || 0} mensajes`,
                 mentions: [who]
             },

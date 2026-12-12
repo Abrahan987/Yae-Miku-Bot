@@ -18,7 +18,7 @@ export default async function (sock: any, msg: any, extra: any) {
         if (!img) {
             return sock.sendMessage(
                 msg.from,
-                { text: `🍥 No se pudo obtener la foto de perfil de @${displayUserName(who, msg, sock, resolved.target)}.`, mentions: [who] },
+                { text: `🍥 No se pudo obtener la foto de perfil de ${displayUserName(who, msg, sock, resolved.target)}.`, mentions: [who] },
                 { quoted: msg }
             );
         }

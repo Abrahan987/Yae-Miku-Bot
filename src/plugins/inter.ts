@@ -167,7 +167,7 @@ export default async function (sock: any, msg: any, extra: any) {
 
     const symbol = getRandomSymbol();
     const caption = targetJid
-      ? `${symbol} *${senderName}* ${descripcion} *@${targetName}*`
+      ? `${symbol} *${senderName}* ${descripcion} *${targetName}*`
       : `${symbol} *${senderName}* ${descripcion}`;
 
     return await sock.sendMessage(
