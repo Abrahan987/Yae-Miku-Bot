@@ -94,10 +94,11 @@ export default async function (sock: any, msg: any, extra: any) {
                 const participant = participants.length
                     ? findParticipant(participants, ...addresses)
                     : undefined;
+                const displayedName = displayUserName(row.jid, msg, sock, participant || row.name);
                 return {
                     row,
                     addresses,
-                    name: displayUserName(row.jid, msg, sock, participant || row.name)
+                    name: displayedName !== 'Usuario' ? displayedName : row.name || 'Usuario'
                 };
             });
             const handles = await lookupBoardUsernames(sock, entries.flatMap(entry => entry.addresses));
