@@ -1,4 +1,4 @@
-import { withGacha, getCatalog, getClaim, setClaim, getRoll, getClaimMessage, displayName, cd, cdLeft, cdSet, fmtTime } from '../lib/gacha.ts';
+import { withGacha, getCatalog, getClaim, setClaim, getRoll, getClaimMessage, cd, cdLeft, cdSet, fmtTime } from '../lib/gacha.ts';
 
 export const command = ['claim', 'c', 'reclamar'];
 export const category = 'gacha';
@@ -6,7 +6,7 @@ export const description = 'Reclamar un personaje.';
 
 const CLAIM_COOLDOWN = 30 * 60 * 1000;
 
-export default withGacha(async ({ msg, chatId, userJid, extra, reply, send }) => {
+export default withGacha(async ({ displayName, msg, chatId, userJid, extra, reply, send }) => {
     const left = cdLeft(userJid, cd.claim(chatId));
     if (left > 0) return reply('CLAIM', `Debes esperar *${fmtTime(left)}* para usar *${extra.command}* de nuevo.`);
 

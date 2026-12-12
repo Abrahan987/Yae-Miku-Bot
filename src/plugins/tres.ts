@@ -1,3 +1,4 @@
+import { displayUserName } from '../lib/display-name.ts';
 
 import { isJidGroup } from 'baileys';
 import { sendInteractiveList } from '../lib/interactive.ts';
@@ -203,6 +204,7 @@ function giveYen(
 }
 
 function finishGame(
+    sock: any,
     game: Game,
     winner: Mark | null,
     reason = ''
@@ -220,8 +222,8 @@ function finishGame(
 
 🤝 ¡La partida terminó en empate!
 
-❌ @${game.x.split('@')[0]}
-⭕ @${game.o.split('@')[0]}
+❌ @${displayUserName(game.x, undefined, sock)}
+⭕ @${displayUserName(game.o, undefined, sock)}
 
 💰 Recompensas:
 ${rewardX ? '❌ +25 yenes' : '❌ Sin recompensa'}
@@ -242,8 +244,8 @@ ${rewardO ? '⭕ +25 yenes' : '⭕ Sin recompensa'}
 
 🏆 ¡Tenemos un ganador!
 
-👑 @${winnerJid.split('@')[0]}
-💔 @${loserJid.split('@')[0]}
+👑 @${displayUserName(winnerJid, undefined, sock)}
+💔 @${displayUserName(loserJid, undefined, sock)}
 
 ${reason ? `🍥 Motivo: ${reason}\n` : ''}
 ${rewarded ? '💰 Premio: +100 yenes' : '🍥 Límite diario de recompensas alcanzado.'}
@@ -281,17 +283,17 @@ function renderBoard(board: string): string {
  ${cells[6]} │ ${cells[7]} │ ${cells[8]}`;
 }
 
-function gameText(game: Game): string {
+function gameText(sock: any, game: Game): string {
     const current = game.turn === 'X' ? game.x : game.o;
 
     return `🍓 *YAE TRES EN RAYA*
 
-❌ @${game.x.split('@')[0]}
-⭕ @${game.o.split('@')[0]}
+❌ @${displayUserName(game.x, undefined, sock)}
+⭕ @${displayUserName(game.o, undefined, sock)}
 
 ${renderBoard(game.board)}
 
-🎮 Turno de: @${current.split('@')[0]}
+🎮 Turno de: @${displayUserName(current, undefined, sock)}
 🌸 Ficha: ${game.turn === 'X' ? '❌' : '⭕'}
 
 ⏳ Tienes 60 segundos para jugar.`;
@@ -366,7 +368,7 @@ async function sendBoard(
         sock,
         msg,
         game.chat,
-        gameText(game),
+        gameText(sock, game),
         '🎮 Elegir casilla',
         rows,
         [game.x, game.o],
@@ -414,6 +416,7 @@ function scheduleGame(sock: any, game: Game): void {
                 current.turn === 'X' ? 'O' : 'X';
 
             const result = finishGame(
+                sock,
                 current,
                 winner,
                 'Tiempo agotado'
@@ -460,6 +463,7 @@ async function checkExpired(
         game.turn === 'X' ? 'O' : 'X';
 
     const result = finishGame(
+        sock,
         game,
         winner,
         'Tiempo agotado'
@@ -565,7 +569,7 @@ export default async function (
         }
 
         const lines = stats.map((user, index) =>
-            `${index + 1}. @${user.player.split('@')[0]} — ${user.wins} victorias`
+            `${index + 1}. @${displayUserName(user.player, msg, sock)} — ${user.wins} victorias`
         );
 
         return sock.sendMessage(
@@ -653,6 +657,7 @@ export default async function (
             sender === game.x ? 'O' : 'X';
 
         const result = finishGame(
+            sock,
             game,
             winner,
             'Rendición'
@@ -733,7 +738,7 @@ export default async function (
         const winner = getWinner(game.board);
 
         if (winner) {
-            const result = finishGame(game, winner);
+            const result = finishGame(sock, game, winner);
 
             return sock.sendMessage(
                 chat,
@@ -746,7 +751,7 @@ export default async function (
         }
 
         if (!game.board.includes('-')) {
-            const result = finishGame(game, null);
+            const result = finishGame(sock, game, null);
 
             return sock.sendMessage(
                 chat,
@@ -817,9 +822,9 @@ export default async function (
             chat,
             `🍓 *YAE TRES EN RAYA*
 
-❌ @${sender.split('@')[0]} ha retado a:
+❌ @${displayUserName(sender, msg, sock)} ha retado a:
 
-⭕ @${target.split('@')[0]}
+⭕ @${displayUserName(target, msg, sock)}
 
 🎮 ¿Aceptas el desafío?
 

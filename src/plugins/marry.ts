@@ -1,4 +1,4 @@
-import { getUser } from '../lib/database.ts';
+import { displayUserName } from '../lib/display-name.ts';
 import { getPartner, marry, divorce, toNum, toJid } from '../lib/marry.ts';
 import { resolveTarget } from '../lib/participants.ts';
 
@@ -15,15 +15,12 @@ const proposals = new Map<string, { from: string; expires: number }>();
 const deco = (title: string, body: string) =>
     `${(global as any).namebot}\n\n🍓͜ᩧ𑂳ᰍ  ${title}\n\n${body}\n\nꨄ︎ ${(global as any).nmcreador}`;
 
-const nameOf = (num: string): string => {
-    try { return getUser(toJid(num))?.name || num; } catch { return num; }
-};
-
 export default async function (sock: any, msg: any, extra: any) {
     const chatId = msg.from || msg.chat;
     const p = (global as any).prefix?.[0] || '.';
     const cmd = String(extra?.command || '').toLowerCase();
     const me = toNum(msg.sender);
+    const nameOf = (num: string) => displayUserName(toJid(num), msg, sock);
 
     // ---------- DIVORCIO ----------
     if (cmd === 'divorce' || cmd === 'divorciarse') {
@@ -34,7 +31,7 @@ export default async function (sock: any, msg: any, extra: any) {
         return sock.sendMessage(
             chatId,
             {
-                text: deco('𝙳𝙸𝚅𝙾𝚁𝙲𝙸𝙾', `💔 @${me} y @${ex} ya no están casados.`),
+                text: deco('𝙳𝙸𝚅𝙾𝚁𝙲𝙸𝙾', `💔 @${nameOf(me)} y @${nameOf(ex)} ya no están casados.`),
                 mentions: [toJid(me), toJid(ex)]
             },
             { quoted: msg }
@@ -66,7 +63,7 @@ export default async function (sock: any, msg: any, extra: any) {
         if (myPartner) {
             return sock.sendMessage(
                 chatId,
-                { text: deco('𝙼𝙰𝚁𝚁𝚈', `🪷 Ya estás casado con @${myPartner}.\n> Usa ${p}divorce si quieres terminar.`), mentions: [toJid(myPartner)] },
+                { text: deco('𝙼𝙰𝚁𝚁𝚈', `🪷 Ya estás casado con @${nameOf(myPartner)}.\n> Usa ${p}divorce si quieres terminar.`), mentions: [toJid(myPartner)] },
                 { quoted: msg }
             );
         }
@@ -75,7 +72,7 @@ export default async function (sock: any, msg: any, extra: any) {
         if (theirPartner) {
             return sock.sendMessage(
                 chatId,
-                { text: deco('𝙼𝙰𝚁𝚁𝚈', `🪷 @${target} ya está casado con @${theirPartner}.`), mentions: [toJid(target), toJid(theirPartner)] },
+                { text: deco('𝙼𝙰𝚁𝚁𝚈', `🪷 @${nameOf(target)} ya está casado con @${nameOf(theirPartner)}.`), mentions: [toJid(target), toJid(theirPartner)] },
                 { quoted: msg }
             );
         }
@@ -88,7 +85,7 @@ export default async function (sock: any, msg: any, extra: any) {
             return sock.sendMessage(
                 chatId,
                 {
-                    text: deco('𝙼𝙰𝚁𝚁𝚈', `💍 ¡Se han casado!\n\n🪷 @${me} 💖 @${target}\n\nAhora aparecerán como pareja en su perfil.`),
+                    text: deco('𝙼𝙰𝚁𝚁𝚈', `💍 ¡Se han casado!\n\n🪷 @${nameOf(me)} 💖 @${nameOf(target)}\n\nAhora aparecerán como pareja en su perfil.`),
                     mentions: [toJid(me), toJid(target)]
                 },
                 { quoted: msg }
@@ -102,10 +99,10 @@ export default async function (sock: any, msg: any, extra: any) {
             {
                 text: deco(
                     '𝙿𝚁𝙾𝙿𝚄𝙴𝚂𝚃𝙰',
-                    `💌 @${nameOf(me)} le propuso matrimonio a @${target}.\n\n` +
-                    `🪷 Para aceptar: *${p}marry @${me}*\n` +
+                    `💌 @${nameOf(me)} le propuso matrimonio a @${nameOf(target)}.\n\n` +
+                    `🪷 Para aceptar, usa *${p}marry* y menciona a quien te hizo la propuesta.\n` +
                     `⏳ La propuesta expira en 2 minutos.`
-                ).replace(`@${nameOf(me)}`, `@${me}`),
+                ),
                 mentions: [toJid(me), toJid(target)]
             },
             { quoted: msg }

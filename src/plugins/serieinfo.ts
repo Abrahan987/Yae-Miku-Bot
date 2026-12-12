@@ -1,10 +1,10 @@
-import { withGacha, findSeries, getChatClaims, valueMap, displayName, paginate } from '../lib/gacha.ts';
+import { withGacha, findSeries, getChatClaims, valueMap, paginate } from '../lib/gacha.ts';
 
 export const command = ['serieinfo', 'ainfo', 'animeinfo'];
 export const category = 'gacha';
 export const description = 'Información de un anime.';
 
-export default withGacha(async ({ chatId, args, extra, reply }) => {
+export default withGacha(async ({ displayName, chatId, args, extra, reply }) => {
     if (!args.length) return reply('SERIE', `Debes especificar el nombre de un anime.\n> Ejemplo » *${extra.command} Naruto*`);
 
     let pageNumber = 1;

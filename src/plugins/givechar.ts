@@ -1,10 +1,10 @@
-import { withGacha, findInHarem, transferClaim, displayName, resolveTarget, stripMentions, afterCommand } from '../lib/gacha.ts';
+import { withGacha, findInHarem, transferClaim, resolveTarget, stripMentions, afterCommand } from '../lib/gacha.ts';
 
 export const command = ['givechar', 'givewaifu'];
 export const category = 'gacha';
 export const description = 'Regalar un personaje a otro usuario.';
 
-export default withGacha(async ({ sock, msg, chatId, userJid, extra, participants, reply, send }) => {
+export default withGacha(async ({ displayName, sock, msg, chatId, userJid, extra, participants, reply, send }) => {
     const target = await resolveTarget(sock, msg, participants);
     if (!target) return reply('REGALO', 'Debes mencionar o citar el mensaje del destinatario.');
     if (target === userJid) return reply('REGALO', 'No puedes regalarte personajes a ti mismo.');

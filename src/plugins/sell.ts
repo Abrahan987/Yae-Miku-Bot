@@ -1,4 +1,4 @@
-import { withGacha, findInHarem, putSale, displayName } from '../lib/gacha.ts';
+import { withGacha, findInHarem, putSale } from '../lib/gacha.ts';
 import { deco, warn } from '../lib/perms.ts';
 import { isMainPrivateModeOwner, setPrivateMode } from '../lib/private_mode.ts';
 
@@ -10,7 +10,7 @@ export const menu = [
     { command: ['sell on', 'sell off'], description: 'Restringir privados del bot principal (owner).' }
 ];
 
-const sellCharacter = withGacha(async ({ chatId, userJid, args, extra, reply }) => {
+const sellCharacter = withGacha(async ({ displayName, chatId, userJid, args, extra, reply }) => {
     if (args.length < 2) {
         return reply('VENTA', `Debes especificar un precio y el personaje que quieres vender.\n> Ejemplo » *${extra.command} 5000 Yuki Suou*`);
     }

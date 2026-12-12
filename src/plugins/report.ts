@@ -1,4 +1,5 @@
 import { getCooldown, setCooldown } from '#db';
+import { displayUserName } from '../lib/display-name.ts';
 
 export const command = ['report', 'reportar', 'error'];
 export const category = 'utils';
@@ -99,7 +100,7 @@ export default async function (sock: any, msg: any, extra: any) {
         `𐴲੭  ˙ 𓂃  🍥  𓂃  ˙\n\n` +
         `🍓͜ᩧ𑂳ᰍ  𝙽𝚄𝙴𝚅𝙾 𝚁𝙴𝙿𝙾𝚁𝚃𝙴\n\n` +
         `🪷 𝚄𝚂𝚄𝙰𝚁𝙸𝙾\n` +
-        `> ${msg.pushName || 'Desconocido'}\n\n` +
+        `> ${displayUserName(msg.sender, msg, sock)}\n\n` +
         `🍥 𝙽Ú𝙼𝙴𝚁𝙾\n` +
         `> ${senderNumber}${String(msg.sender).endsWith('@lid') ? ' (LID)' : ''}\n\n` +
         `🍓 𝙾𝚁𝙸𝙶𝙴𝙽\n` +

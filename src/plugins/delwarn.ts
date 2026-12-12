@@ -1,5 +1,6 @@
+import { displayUserName } from '../lib/display-name.ts';
 import { getWarnings, removeWarning, resetWarnings } from '../lib/database.ts';
-import { resolveTarget, num } from '../lib/participants.ts';
+import { resolveTarget } from '../lib/participants.ts';
 
 export const command = ['delwarn'];
 export const category = 'admin';
@@ -38,7 +39,7 @@ export default async function (sock: any, msg: any, extra: any) {
             {
                 text:
                     `✅ *ADVERTENCIA ELIMINADA*\n\n` +
-                    `🪷 @${num(target.id)}\n` +
+                    `🪷 @${displayUserName(target.id, msg, sock, target)}\n` +
                     `📌 Tiene ${restantes}/3 advertencias.`,
                 mentions: [target.id]
             },

@@ -1,3 +1,5 @@
+import { displayUserName } from '../lib/display-name.ts';
+
 export const command = ['ping', 'p', 'speed'];
 export const category = 'info';
 export const description = 'Muestra la latencia actual y estado del bot.';
@@ -23,7 +25,7 @@ export default async function (sock: any, msg: any, extra: any, db: any) {
 ⚡ *Respuesta de WhatsApp:* \`${latency}\`
 🧠 *Procesamiento:* \`${processingMs.toFixed(1)} ms\`
 ${messageAgeMs > 0 ? `📩 *Mensaje recibido:* hace \`${(messageAgeMs / 1000).toFixed(1)} s\`\n` : ''}
-👤 *Usuario:* ${userData.name || msg.pushName}
+👤 *Usuario:* ${displayUserName(msg.sender, msg, sock, userData.name)}
 🪙 *¥enes:* \`${Number(userData.yen || 0)}\`
 📊 *Comandos ejecutados:* \`${totalCmds}\``;
 

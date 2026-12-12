@@ -1,10 +1,10 @@
-import { withGacha, y, findCharacter, findInHarem, getClaim, displayName, charValue, pendingTrades, afterCommand } from '../lib/gacha.ts';
+import { withGacha, y, findCharacter, findInHarem, getClaim, charValue, pendingTrades, afterCommand } from '../lib/gacha.ts';
 
 export const command = ['trade', 'intercambiar'];
 export const category = 'gacha';
 export const description = 'Intercambiar un personaje con otro usuario.';
 
-export default withGacha(async ({ chatId, userJid, extra, reply, send }) => {
+export default withGacha(async ({ displayName, chatId, userJid, extra, reply, send }) => {
     const raw = afterCommand(extra);
     if (!raw.includes('/')) {
         return reply('INTERCAMBIO', `Debes especificar dos personajes para intercambiarlos.\n> Ejemplo » *${extra.command} Personaje1 / Personaje2*`);

@@ -1,3 +1,4 @@
+import { displayUserName } from '../lib/display-name.ts';
 import { getUserBalance, db, getCooldown } from '../lib/database.ts';
 import { resolveTarget } from '../lib/participants.ts';
 
@@ -44,7 +45,7 @@ export default async function (sock: any, msg: any, extra: any) {
             let text = `🍓 *ECONOMY BOARD*\n\n`;
             rows.forEach((row, index) => {
                 const total = BigInt(row.yen || 0) + BigInt(row.bank || 0);
-                text += `${index + 1}. *${row.name || row.jid.split('@')[0]}* — ¥${formatYen(total)}\n`;
+                text += `${index + 1}. *${displayUserName(row.jid, msg, sock, row.name)}* — ¥${formatYen(total)}\n`;
             });
             return msg.reply(text);
         }
@@ -61,7 +62,7 @@ export default async function (sock: any, msg: any, extra: any) {
         const resolved = await resolveTarget(sock, msg, msg.from, extra?.participants);
         const target = resolved.key || resolved.resolved || sender;
         const user = getUserBalance(target);
-        const displayName = user.name || target.split('@')[0];
+        const displayName = displayUserName(target, msg, sock, user.name);
 
         return msg.reply(
             `💰 *SALDO DE YEN*\n\n` +

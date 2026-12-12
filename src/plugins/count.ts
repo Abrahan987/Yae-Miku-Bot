@@ -1,3 +1,4 @@
+import { displayUserName } from '../lib/display-name.ts';
 import { db } from '../lib/database.ts';
 import { resolveTarget } from '../lib/participants.ts';
 
@@ -29,7 +30,7 @@ export default async function (sock: any, msg: any, extra: any) {
             {
                 text:
                     `🪷 *CONTADOR DE MENSAJES*\n\n` +
-                    `🍓 @${who.split('@')[0]}\n` +
+                    `🍓 @${displayUserName(who, msg, sock, resolved.target)}\n` +
                     `📌 Total: ${row?.message_count || 0} mensajes`,
                 mentions: [who]
             },

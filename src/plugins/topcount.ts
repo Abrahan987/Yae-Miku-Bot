@@ -1,3 +1,4 @@
+import { displayUserName } from '../lib/display-name.ts';
 import { getTopActive } from '../lib/database.ts';
 
 export const command = ['topcount', 'topmensajes', 'topmsgcount'];
@@ -22,7 +23,7 @@ export default async function (sock: any, msg: any, extra: any) {
 
         let texto = `🪷 *TOP MENSAJES*\n\n`;
         top.forEach((u: any, i: number) => {
-            texto += `🍓 ${i + 1}. @${u.jid.split('@')[0]} » ${u.message_count}\n`;
+            texto += `🍓 ${i + 1}. @${displayUserName(u.jid, msg, sock)} » ${u.message_count}\n`;
         });
 
         return sock.sendMessage(

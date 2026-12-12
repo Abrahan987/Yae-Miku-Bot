@@ -1,3 +1,4 @@
+import { displayUserName } from '../lib/display-name.ts';
 import { getActiveBots } from '../lib/subbot.ts';
 import { deco, isOwner, warn } from '../lib/perms.ts';
 
@@ -32,15 +33,19 @@ export default async function (sock: any, msg: any, extra: any, _db: any, rawMsg
     // Visible para todos: lista el bot actual y los sub-bots conectados.
     if (cmd === 'bots' || cmd === 'sockets') {
         const main = clean(sock.user?.id || '');
-        const subs = [...getActiveBots().keys()];
+        const activeBots = getActiveBots();
+        const subs = [...activeBots.keys()];
         const mentioned = [main, ...subs].filter(Boolean).map(n => `${n}@s.whatsapp.net`);
         const lines = [
             `🍓͜ᩧ𑂳ᰍ  𝚂𝙾𝙲𝙺𝙴𝚃𝚂 𝙰𝙲𝚃𝙸𝚅𝙾𝚂`,
             '',
-            `🪷 𝙿𝚁𝙸𝙽𝙲𝙸𝙿𝙰𝙻 › ${main ? `@${main}` : 'No disponible'}`,
+            `🪷 𝙿𝚁𝙸𝙽𝙲𝙸𝙿𝙰𝙻 › ${main ? `@${displayUserName(sock.user.id, msg, sock, sock.user)}` : 'No disponible'}`,
             `🪷 𝚂𝚄𝙱-𝙱𝙾𝚃𝚂 › *${subs.length}*`,
             '',
-            ...(subs.length ? subs.map((n, i) => `${i + 1}. @${n}`) : ['> No hay sub-bots conectados actualmente.']),
+            ...(subs.length ? subs.map((n, i) => {
+                const sub = activeBots.get(n);
+                return `${i + 1}. @${displayUserName(`${n}@s.whatsapp.net`, msg, sub, sub?.user)}`;
+            }) : ['> No hay sub-bots conectados actualmente.']),
             '',
             `ꨄ︎ ${(global as any).nmcreador}`
         ];
@@ -114,6 +119,6 @@ export default async function (sock: any, msg: any, extra: any, _db: any, rawMsg
         }
         if (!target) return sock.sendMessage(msg.from, { text: deco('𝚂𝙴𝚃𝙾𝚆𝙽𝙴𝚁', `🪷 Menciona o responde al nuevo owner.\n> ${p}setowner @usuario`) }, { quoted: msg });
         (global as any).owner = clean(target);
-        return sock.sendMessage(msg.from, { text: deco('𝚂𝙴𝚃𝙾𝚆𝙽𝙴𝚁', `🪷 Owner temporal actualizado a @${clean(target)}. Para hacerlo permanente edita *config.ts*.`), mentions: [target] }, { quoted: msg });
+        return sock.sendMessage(msg.from, { text: deco('𝚂𝙴𝚃𝙾𝚆𝙽𝙴𝚁', `🪷 Owner temporal actualizado a @${displayUserName(target, msg, sock)}. Para hacerlo permanente edita *config.ts*.`), mentions: [target] }, { quoted: msg });
     }
 }

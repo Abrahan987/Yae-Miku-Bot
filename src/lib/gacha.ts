@@ -1,3 +1,4 @@
+import { displayUserName } from './display-name.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -332,14 +333,7 @@ export function addYen(jid: string, amount: number): void {
     updateUser(jid, { yen: getYen(jid) + amount });
 }
 
-export function displayName(jid: string): string {
-    try {
-        const row = db.prepare('SELECT name FROM users WHERE jid = ?').get(jid) as any;
-        const name = String(row?.name || '').trim();
-        if (name) return name;
-    } catch {}
-    return String(jid).split('@')[0];
-}
+export { displayUserName as displayName };
 
 const MONO_UPPER = 0x1d670;
 const MONO_DIGIT = 0x1d7f6;
@@ -559,6 +553,7 @@ export interface GachaContext {
     msg: any;
     extra: any;
     participants: any[];
+    displayName: (jid: string) => string;
     raw: any;
     args: string[];
     chatId: string;
@@ -589,6 +584,7 @@ export function withGacha(handler: (ctx: GachaContext) => Promise<any>) {
             msg,
             extra,
             participants: extra?.participants || [],
+            displayName: jid => displayUserName(jid, msg, sock),
             raw,
             args: extra.args || [],
             chatId: msg.from,
@@ -629,7 +625,7 @@ function charName(id: string): string {
     return getCatalog().byId.get(id)?.name || `ID:${id}`;
 }
 
-async function executeGiveAll(msg: any, chatId: string, data: PendingGiveAll): Promise<void> {
+async function executeGiveAll(sock: any, msg: any, chatId: string, data: PendingGiveAll): Promise<void> {
     let count = 0;
     let total = 0;
     const values = valueMap();
@@ -646,11 +642,11 @@ async function executeGiveAll(msg: any, chatId: string, data: PendingGiveAll): P
     });
 
     await msg.reply(
-        y('REGALO', `Has regalado todo tu harem a *${displayName(data.to)}*.\n\n❏ Personajes regalados: *${count}*\nⴵ Valor total: *${total.toLocaleString()}*`)
+        y('REGALO', `Has regalado todo tu harem a *${displayUserName(data.to, msg, sock)}*.\n\n❏ Personajes regalados: *${count}*\nⴵ Valor total: *${total.toLocaleString()}*`)
     );
 }
 
-async function executeTrade(msg: any, chatId: string, data: PendingTrade): Promise<void> {
+async function executeTrade(sock: any, msg: any, chatId: string, data: PendingTrade): Promise<void> {
     const claimGive = getClaim(chatId, data.give);
     const claimGet = getClaim(chatId, data.get);
 
@@ -665,7 +661,7 @@ async function executeTrade(msg: any, chatId: string, data: PendingTrade): Promi
     });
 
     await msg.reply(
-        y('INTERCAMBIO', `Intercambio aceptado.\n\n✦ *${displayName(data.to)}* » ${charName(data.give)}\n✦ *${displayName(data.from)}* » ${charName(data.get)}`)
+        y('INTERCAMBIO', `Intercambio aceptado.\n\n✦ *${displayUserName(data.to, msg, sock)}* » ${charName(data.give)}\n✦ *${displayUserName(data.from, msg, sock)}* » ${charName(data.get)}`)
     );
 }
 
@@ -688,7 +684,7 @@ export async function handleGachaAccept(sock: any, msg: any): Promise<boolean> {
     if (give) {
         pendingGiveAll.delete(key);
         if (give.expiresAt >= now) {
-            await executeGiveAll(msg, chatId, give);
+            await executeGiveAll(sock, msg, chatId, give);
             return true;
         }
     }
@@ -696,7 +692,7 @@ export async function handleGachaAccept(sock: any, msg: any): Promise<boolean> {
     if (trade) {
         pendingTrades.delete(key);
         if (trade.expiresAt >= now) {
-            await executeTrade(msg, chatId, trade);
+            await executeTrade(sock, msg, chatId, trade);
             return true;
         }
     }

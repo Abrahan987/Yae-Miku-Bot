@@ -1,3 +1,5 @@
+import { displayUserName } from '../lib/display-name.ts';
+
 export const command = ['open', 'abrir'];
 export const category = 'admin';
 export const description = 'Abre el grupo para que todos los participantes puedan enviar mensajes.';
@@ -30,7 +32,7 @@ export default async function (sock: any, msg: any, extra: any) {
             const botJid = `${botNum}@s.whatsapp.net`;
 
             return sock.sendMessage(chatId, {
-                text: `✧ @${botNum} debe ser administrador del grupo para poder abrirlo.`,
+                text: `✧ @${displayUserName(botJid, msg, sock, sock.user)} debe ser administrador del grupo para poder abrirlo.`,
                 mentions: [botJid]
             }, { quoted: msg });
         }

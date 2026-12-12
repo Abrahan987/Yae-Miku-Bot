@@ -1,4 +1,4 @@
-import { withGacha, getCatalog, getHarem, getFavorite, transferClaim, displayName, resolveTarget, lastSeenAt, cd, cdLeft, cdSet, fmtTime } from '../lib/gacha.ts';
+import { withGacha, getCatalog, getHarem, getFavorite, transferClaim, resolveTarget, lastSeenAt, cd, cdLeft, cdSet, fmtTime } from '../lib/gacha.ts';
 
 export const command = ['robwaifu', 'robarwaifu'];
 export const category = 'gacha';
@@ -9,7 +9,7 @@ const VICTIM_COOLDOWN = 24 * 60 * 60 * 1000;
 const INACTIVE_TIME = 60 * 60 * 1000;
 const SUCCESS_CHANCE = 0.4;
 
-export default withGacha(async ({ sock, msg, chatId, userJid, extra, participants, reply, send }) => {
+export default withGacha(async ({ displayName, sock, msg, chatId, userJid, extra, participants, reply, send }) => {
     const left = cdLeft(userJid, cd.rob(chatId));
     if (left > 0) return reply('ROBO', `Debes esperar *${fmtTime(left)}* para usar *${extra.command}* de nuevo.`);
 

@@ -1,5 +1,6 @@
+import { displayUserName } from '../lib/display-name.ts';
 import { removeWarning } from '../lib/database.ts';
-import { resolveTarget, num } from '../lib/participants.ts';
+import { resolveTarget } from '../lib/participants.ts';
 
 export const command = ['unwarn', 'quitarwarn', 'desadvertir'];
 export const category = 'admin';
@@ -38,7 +39,7 @@ export default async function (sock: any, msg: any, extra: any) {
                 {
                     text:
                         `✅ 𝙰𝙳𝚅𝙴𝚁𝚃𝙴𝙽𝙲𝙸𝙰𝚂 𝙻𝙸𝙼𝙿𝙸𝙰𝚂\n\n` +
-                        `🪷 @${num(targetParticipant.id)} 𝚢𝚊 𝚗��� 𝚝𝚒𝚎𝚗𝚎 𝚊𝚍𝚟𝚎𝚛𝚝𝚎𝚗𝚌𝚒𝚊𝚜.`,
+                        `🪷 @${displayUserName(targetParticipant.id, msg, sock, targetParticipant)} 𝚢𝚊 𝚗𝚘 𝚝𝚒𝚎𝚗𝚎 𝚊𝚍𝚟𝚎𝚛𝚝𝚎𝚗𝚌𝚒𝚊𝚜.`,
                     mentions: [targetParticipant.id]
                 },
                 { quoted: msg }
@@ -50,7 +51,7 @@ export default async function (sock: any, msg: any, extra: any) {
             {
                 text:
                     `✅ 𝚂𝙴 𝚀𝚄𝙸𝚃𝙾 𝟷 𝙰𝙳𝚅𝙴𝚁𝚃𝙴𝙽𝙲𝙸𝙰\n\n` +
-                    `🪷 @${num(targetParticipant.id)}\n` +
+                    `🪷 @${displayUserName(targetParticipant.id, msg, sock, targetParticipant)}\n` +
                     `📌 𝚁𝚎𝚜𝚝𝚊𝚗 ${remaining}/3`,
                 mentions: [targetParticipant.id]
             },

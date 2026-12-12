@@ -1,4 +1,4 @@
-import { withGacha, y, getCatalog, getClaim, displayName, charValue, getCharImage, registerRoll, cd, cdLeft, cdSet, fmtTime } from '../lib/gacha.ts';
+import { withGacha, y, getCatalog, getClaim, charValue, getCharImage, registerRoll, cd, cdLeft, cdSet, fmtTime } from '../lib/gacha.ts';
 
 export const command = ['rollwaifu', 'rw', 'roll'];
 export const category = 'gacha';
@@ -7,7 +7,7 @@ export const description = 'Waifu o husbando aleatorio.';
 const ROLL_COOLDOWN = 15 * 60 * 1000;
 const locks = new Map<string, number>();
 
-export default withGacha(async ({ sock, raw, chatId, userJid, reply }) => {
+export default withGacha(async ({ displayName, sock, raw, chatId, userJid, reply }) => {
     const now = Date.now();
     const lock = locks.get(userJid);
     if (lock && now - lock < 15000) return;
