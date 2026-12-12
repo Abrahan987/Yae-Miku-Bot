@@ -27,6 +27,11 @@ export async function loadDB() {
             premium_until INTEGER DEFAULT 0
         );
 
+        CREATE TABLE IF NOT EXISTS whatsapp_names (
+            jid TEXT PRIMARY KEY,
+            name TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS groups (
             jid TEXT PRIMARY KEY,
             welcome INTEGER DEFAULT 0,

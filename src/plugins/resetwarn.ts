@@ -1,5 +1,6 @@
+import { displayUserName } from '../lib/display-name.ts';
 import { resetWarnings } from '../lib/database.ts';
-import { resolveTarget, num } from '../lib/participants.ts';
+import { resolveTarget } from '../lib/participants.ts';
 
 export const command = ['resetwarn', 'clearwarn', 'eliminarwarn'];
 export const category = 'admin';
@@ -37,7 +38,7 @@ export default async function (sock: any, msg: any, extra: any) {
             {
                 text:
                     `✅ 𝙰𝙳𝚅𝙴𝚁𝚃𝙴𝙽𝙲𝙸𝙰𝚂 𝚁𝙴𝙸𝙽𝙸𝙲𝙸𝙰𝙳𝙰𝚂\n\n` +
-                    `🪷 @${num(targetParticipant.id)}\n` +
+                    `🪷 @${displayUserName(targetParticipant.id, msg, sock, targetParticipant)}\n` +
                     `📌 𝙰𝚑𝚘𝚛𝚊 𝚗𝚘 𝚝𝚒𝚎𝚗𝚎 𝚊𝚍𝚟𝚎𝚛𝚝𝚎𝚗𝚌𝚒𝚊𝚜.`,
                 mentions: [targetParticipant.id]
             },

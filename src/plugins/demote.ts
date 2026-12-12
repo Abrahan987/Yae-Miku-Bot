@@ -1,4 +1,5 @@
-import { resolveTarget, isAdminP, num } from '../lib/participants.ts';
+import { displayUserName } from '../lib/display-name.ts';
+import { resolveTarget, isAdminP } from '../lib/participants.ts';
 
 export const command = ['demote', 'degradar'];
 export const category = 'admin';
@@ -44,7 +45,7 @@ export default async function (sock: any, msg: any, extra: any) {
             {
                 text:
                     `✅ *ADMINISTRADOR REMOVIDO*\n\n` +
-                    `🪷 @${num(target.id)} ya no es administrador.`,
+                    `🪷 @${displayUserName(target.id, msg, sock, target)} ya no es administrador.`,
                 mentions: [target.id]
             },
             { quoted: msg }

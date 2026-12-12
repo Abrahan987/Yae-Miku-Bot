@@ -1,3 +1,4 @@
+import { displayUserName } from '../lib/display-name.ts';
 import { db, getUser, updateUser, getWarnings } from '../lib/database.ts';
 import { getPartner, getMarriageDate, toJid } from '../lib/marry.ts';
 import { resolveTarget } from '../lib/participants.ts';
@@ -24,7 +25,7 @@ export default async function (sock: any, msg: any, extra: any) {
             user.name = pushName;
         }
 
-        const name = user.name || number;
+        const name = displayUserName(target, msg, sock, user.name);
         const yen = Number(user.yen || 0);
 
         const rankRow = db
@@ -46,7 +47,7 @@ export default async function (sock: any, msg: any, extra: any) {
 
         let caption =
             `🍓͜ᩧ𑂳ᰍ  PERFIL\n\n` +
-            `🪷 Nombre: @${number}\n` +
+            `🪷 Nombre: @${name}\n` +
             `📱 Número: ${number}\n` +
             `💰 Dinero: *¥${yen.toLocaleString()}*\n` +
             `🏆 Ranking: *#${rankRow?.pos ?? 1}* de ${totalRow?.total ?? 1}`;
@@ -58,7 +59,7 @@ export default async function (sock: any, msg: any, extra: any) {
             mentions.push(partnerJid);
             const since = getMarriageDate(target);
             const days = since ? Math.max(0, Math.floor((Date.now() - since) / 86400000)) : 0;
-            caption += `\n💍 Pareja: @${partner}`;
+            caption += `\n💍 Pareja: @${displayUserName(partnerJid, msg, sock)}`;
             caption += `\n💖 Casados hace: *${days} día${days === 1 ? '' : 's'}*`;
         } else {
             caption += `\n💍 Pareja: *Soltero/a*`;

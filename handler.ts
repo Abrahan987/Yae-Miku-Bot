@@ -1,6 +1,7 @@
 import './config.ts';
 import type { WASocket } from 'baileys';
-import { serialize, UserJid, decodeJid, rememberParticipants, learnLid } from '#simple';
+import { serialize, UserJid, decodeJid, learnLid } from '#simple';
+import { displayUserName, rememberGroupParticipants, rememberMessageName } from './src/lib/display-name.ts';
 import { getUser, getGroup, updateUser, incrementCommandCount, incrementMessageCount, getSetting, isGroupUserMuted, getGroupRestriction } from '#db';
 import { commandMap, pluginData } from '#loader';
 import {
@@ -142,7 +143,7 @@ async function getGroupMetadata(sock: any, chatId: string): Promise<any> {
         try {
             const metadata = await sock.groupMetadata(chatId);
             if (metadata) {
-                rememberParticipants(metadata.participants || []);
+                rememberGroupParticipants(metadata.participants || []);
                 groupMetaCache.set(key, { metadata, ts: Date.now() });
                 groupMetaFailures.delete(key);
                 return metadata;
@@ -245,7 +246,7 @@ async function handleAntilink(sock: any, msg: any, rawMsg: any, text: string, al
         try { await sock.sendMessage(msg.from, { delete: rawMsg.key }); } catch (e) { console.error('[ANTILINK DELETE]:', e); }
 
         const mention = resolved.endsWith('@s.whatsapp.net') ? resolved : raw;
-        const number = normalizeNumber(mention);
+        const name = displayUserName(mention, msg, sock);
 
         // 2) Si es link de WhatsApp, expulsar al usuario
         if (isWaLink) {
@@ -268,8 +269,8 @@ async function handleAntilink(sock: any, msg: any, rawMsg: any, text: string, al
                 text: yae(
                     '𝙰𝙽𝚃𝙸𝙻𝙸𝙽𝙺',
                     kicked
-                        ? `@${number} envió un *link de WhatsApp*. Mensaje eliminado y usuario expulsado.`
-                        : `@${number} envió un *link de WhatsApp*. Mensaje eliminado, pero no pude expulsarlo (el bot debe ser *administrador*).`
+                        ? `@${name} envió un *link de WhatsApp*. Mensaje eliminado y usuario expulsado.`
+                        : `@${name} envió un *link de WhatsApp*. Mensaje eliminado, pero no pude expulsarlo (el bot debe ser *administrador*).`
                 ),
                 mentions: [mention]
             }).catch(() => {});
@@ -277,7 +278,7 @@ async function handleAntilink(sock: any, msg: any, rawMsg: any, text: string, al
         }
 
         void sock.sendMessage(msg.from, {
-            text: yae('𝙰𝙽𝚃𝙸𝙻𝙸𝙽𝙺', `@${number} los links no están permitidos en este grupo.`),
+            text: yae('𝙰𝙽𝚃𝙸𝙻𝙸𝙽𝙺', `@${name} los links no están permitidos en este grupo.`),
             mentions: [mention]
         }).catch(() => {});
         return true;
@@ -413,7 +414,7 @@ export function handler(sock: WASocket) {
             const config = getWelcomeConfig(chatId, kind);
             if (!config.enabled) return;
 
-            rememberParticipants(update.participants || []);
+            rememberGroupParticipants(update.participants || []);
             const ids: string[] = (update.participants || [])
                 .map((p: any) => (typeof p === 'string' ? p : p?.id || ''))
                 .filter(Boolean);
@@ -429,7 +430,7 @@ export function handler(sock: WASocket) {
                 const metadata = await sock.groupMetadata(chatId);
                 subject = metadata?.subject || subject;
                 members = metadata?.participants?.length || 0;
-                rememberParticipants(metadata?.participants || []);
+                rememberGroupParticipants(metadata?.participants || []);
             } catch {}
 
             const template = config.message || defaultTemplate(kind);
@@ -442,7 +443,7 @@ export function handler(sock: WASocket) {
                 if (isRecentEvent(`${chatId}:${action}:${resolved}`)) continue;
 
                 const values: Record<string, string> = {
-                    user: `@${number}`,
+                    user: `@${displayUserName(resolved, undefined, sock)}`,
                     group: subject,
                     members: String(members)
                 };
@@ -480,6 +481,17 @@ export function handler(sock: WASocket) {
 
                 await learnSenderIdentity(sock, rawMsg);
                 const msg = serialize(sock, rawMsg);
+                if (msg && !rawMsg.key.fromMe && rawMsg.pushName) {
+                    const key = rawMsg.key;
+                    const aliases = msg.isGroup
+                        ? [key.participant, key.participantAlt, key.participantPn]
+                        : [key.remoteJid, key.remoteJidAlt];
+                    try {
+                        rememberMessageName(rawMsg.pushName, msg.sender, ...aliases);
+                    } catch (error) {
+                        console.error('[DISPLAY NAME]', error);
+                    }
+                }
                 if (msg?.isGroup && !rawMsg.key.fromMe) {
                     try {
                         const senderIds = [

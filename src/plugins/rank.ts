@@ -1,3 +1,4 @@
+import { displayUserName } from '../lib/display-name.ts';
 import { db } from '../lib/database.ts';
 
 export const command = ['rank', 'ranking'];
@@ -45,8 +46,7 @@ export default async function (sock: any, msg: any, extra: any) {
                 index === 2 ? '🥉' : 
                 `${index + 1}️⃣`;
 
-            const userNumber = user.jid.split('@')[0];
-            const displayName = user.name || `Usuario ${userNumber}`;
+            const displayName = displayUserName(user.jid, msg, sock, user.name);
             const balance = user.yen || 0;
 
             response += `${medal} *${index + 1}. ${displayName}*\n`;

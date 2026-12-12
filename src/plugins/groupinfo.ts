@@ -1,3 +1,6 @@
+import { displayUserName } from '../lib/display-name.ts';
+import { findParticipant } from '../lib/participants.ts';
+
 export const command = ['groupinfo', 'gp', 'infogrupo'];
 export const category = 'admin';
 export const description = 'Muestra la información del grupo.';
@@ -15,7 +18,10 @@ export default async function (sock: any, msg: any, extra: any) {
         const metadata = await sock.groupMetadata(chatId);
         const participants: any[] = metadata?.participants || [];
         const admins = participants.filter((p: any) => p.admin === 'admin' || p.admin === 'superadmin');
-        const owner = metadata?.owner ? `@${metadata.owner.split('@')[0]}` : 'Desconocido';
+        const creator = metadata?.owner ? findParticipant(participants, metadata.owner) : null;
+        const owner = metadata?.owner
+            ? `@${displayUserName(metadata.owner, msg, sock, creator)}`
+            : 'Desconocido';
         const creado = metadata?.creation
             ? new Date(metadata.creation * 1000).toLocaleDateString('es-CO')
             : 'Desconocido';

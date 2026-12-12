@@ -1,3 +1,4 @@
+import { displayUserName } from '../lib/display-name.ts';
 import { UserJid } from '#simple';
 
 export const command = ['userinfo', 'info', 'datos'];
@@ -23,7 +24,7 @@ export default async function (sock: any, msg: any) {
     try {
         let jid = raw;
         let lid = raw.includes('@lid') ? raw : '';
-        let name = '';
+        let participant;
 
         // Si estamos en un grupo, buscamos al usuario en los participantes para obtener JID y LID reales.
         if (msg.isGroup) {
@@ -46,7 +47,7 @@ export default async function (sock: any, msg: any) {
                     if (p.lid) lid = p.lid;
                     else if (p.id && String(p.id).endsWith('@lid')) lid = p.id;
 
-                    name = p.name || p.notify || '';
+                    participant = p;
                 } else if (resolved.endsWith('@s.whatsapp.net')) {
                     jid = resolved;
                 }
@@ -54,9 +55,6 @@ export default async function (sock: any, msg: any) {
         } else {
             try { jid = UserJid(sock, msg.from, raw) || raw; } catch {}
         }
-
-        if (!name && raw === msg.sender) name = msg.pushName || '';
-        if (!name && msg.quoted && raw === msg.quoted.sender) name = msg.quoted.pushName || '';
 
         const number = num(jid.endsWith('@s.whatsapp.net') ? jid : raw);
         const jidShow = jid.endsWith('@s.whatsapp.net') ? jid : `${number}@s.whatsapp.net`;
@@ -81,7 +79,7 @@ export default async function (sock: any, msg: any) {
             `📱 *Número:* +${number || 'No disponible'}`,
             `🆔 *JID:* ${jidShow}`,
             `🔐 *LID:* ${lidShow}`,
-            `👤 *Nombre:* ${name || 'Desconocido'}`,
+            `👤 *Nombre:* ${displayUserName(target, msg, sock, participant)}`,
             `📝 *Estado:* ${status}`,
             `📸 *Foto:* ${profileUrl ? 'Disponible' : 'Sin foto'}`,
             '',

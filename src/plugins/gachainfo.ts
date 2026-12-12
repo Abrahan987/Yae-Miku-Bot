@@ -1,4 +1,4 @@
-import { withGacha, getCatalog, getHarem, valueMap, displayName, cd, cdLeft, fmtTime } from '../lib/gacha.ts';
+import { withGacha, getCatalog, getHarem, valueMap, cd, cdLeft, fmtTime } from '../lib/gacha.ts';
 
 export const command = ['gachainfo', 'ginfo', 'infogacha'];
 export const category = 'gacha';
@@ -6,7 +6,7 @@ export const description = 'Ver tu información de gacha.';
 
 const timeText = (ms: number) => (ms <= 0 ? 'Ahora' : fmtTime(ms));
 
-export default withGacha(async ({ chatId, userJid, reply }) => {
+export default withGacha(async ({ displayName, chatId, userJid, reply }) => {
     const { all, series, byId } = getCatalog();
     const values = valueMap();
     const claims = getHarem(chatId, userJid);

@@ -1,3 +1,4 @@
+import { displayUserName } from '../lib/display-name.ts';
 import axios from 'axios';
 
 const API_KEY = 'proyectsV2';
@@ -118,10 +119,6 @@ export const description = 'Realiza una acción/interacción anime.';
 export const admin = false;
 export const botAdmin = false;
 
-function getNombre(jid: string): string {
-  return jid.split('@')[0];
-}
-
 export default async function (sock: any, msg: any, extra: any) {
   const command_used = String(extra.command || '').toLowerCase();
   const currentCommand = commandAliases[command_used] || command_used;
@@ -129,7 +126,7 @@ export default async function (sock: any, msg: any, extra: any) {
   if (!captions[currentCommand]) return;
 
   const sender = msg.sender;
-  const senderName = msg.pushName || getNombre(sender);
+  const senderName = displayUserName(sender, msg, sock);
 
   try {
     const mentions = msg.mentionedJid || [];
@@ -139,7 +136,7 @@ export default async function (sock: any, msg: any, extra: any) {
       targetJid = msg.quoted.sender;
     }
 
-    const targetName = targetJid ? getNombre(targetJid) : senderName;
+    const targetName = targetJid ? displayUserName(targetJid, msg, sock) : senderName;
     const descripcion = captions[currentCommand](senderName, targetName);
 
     // La API devuelve el archivo (video/gif) directamente, no un JSON

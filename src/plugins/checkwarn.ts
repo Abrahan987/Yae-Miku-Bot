@@ -1,5 +1,6 @@
+import { displayUserName } from '../lib/display-name.ts';
 import { getWarnings } from '../lib/database.ts';
-import { resolveTarget, num } from '../lib/participants.ts';
+import { resolveTarget } from '../lib/participants.ts';
 
 export const command = ['checkwarn', 'warns', 'advertencias'];
 export const category = 'admin';
@@ -37,7 +38,7 @@ export default async function (sock: any, msg: any, extra: any) {
             {
                 text:
                     `⚠️ 𝙴𝚂𝚃𝙰𝙳𝙾 𝙳𝙴 𝙰𝙳𝚅𝙴𝚁𝚃𝙴𝙽𝙲𝙸𝙰𝚂\n\n` +
-                    `🪷 @${num(targetParticipant.id)}\n` +
+                    `🪷 @${displayUserName(targetParticipant.id, msg, sock, targetParticipant)}\n` +
                     `📌 𝚃𝚒𝚎𝚗𝚎 ${warnings}/3 𝚊𝚍𝚟𝚎𝚛𝚝𝚎𝚗𝚌𝚒𝚊𝚜.`,
                 mentions: [targetParticipant.id]
             },

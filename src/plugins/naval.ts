@@ -1,3 +1,4 @@
+import { displayUserName } from '../lib/display-name.ts';
 
 import {
     proto,
@@ -96,8 +97,8 @@ function botId(sock: any): string {
         .replace(/:\d+(?=@)/, '');
 }
 
-function tag(jid: string): string {
-    return `@${jid.split('@')[0]}`;
+function tag(jid: string, sock: any, msg?: any): string {
+    return `@${displayUserName(jid, msg, sock)}`;
 }
 
 function keyOf(game: Game): string {
@@ -293,6 +294,7 @@ function allSunk(fleet: Fleet): boolean {
 }
 
 function renderGame(
+    sock: any,
     game: Game,
     reveal = false
 ): string {
@@ -300,10 +302,10 @@ function renderGame(
 
     return `🍓 *YAE BATALLA NAVAL*
 
-🚢 *${tag(first)}*
+🚢 *${tag(first, sock)}*
 ${renderGrid(game.fleets[1], reveal)}
 
-🚢 *${tag(second)}*
+🚢 *${tag(second, sock)}*
 ${renderGrid(game.fleets[0], reveal)}
 
 🌊 Sin explorar
@@ -311,8 +313,8 @@ ${renderGrid(game.fleets[0], reveal)}
 💥 Impacto
 ${reveal ? '🚢 Barco revelado\n' : ''}
 🛡️ Barcos restantes:
-${tag(first)}: ${remainingShips(game.fleets[0])}
-${tag(second)}: ${remainingShips(game.fleets[1])}`;
+${tag(first, sock)}: ${remainingShips(game.fleets[0])}
+${tag(second, sock)}: ${remainingShips(game.fleets[1])}`;
 }
 
 function parseCoordinate(value: string): number {
@@ -420,6 +422,7 @@ function giveReward(
 }
 
 function finishGame(
+    sock: any,
     stored: StoredGame,
     winnerIndex: Player,
     reason: string,
@@ -441,12 +444,12 @@ function finishGame(
         ? giveReward(game, winner, loser)
         : false;
 
-    return `${renderGame(game, true)}
+    return `${renderGame(sock, game, true)}
 
 🏆 *¡BATALLA TERMINADA!*
 
-👑 Ganador: ${tag(winner)}
-💔 Perdedor: ${tag(loser)}
+👑 Ganador: ${tag(winner, sock)}
+💔 Perdedor: ${tag(loser, sock)}
 
 🍥 Motivo: ${reason}
 
@@ -623,9 +626,9 @@ async function sendTurn(
 
     const body = `${announcement
         ? `${announcement}\n\n`
-        : ''}${renderGame(game)}
+        : ''}${renderGame(sock, game)}
 
-🎮 *Turno de ${tag(game.players[game.turn])}*
+🎮 *Turno de ${tag(game.players[game.turn], sock, msg)}*
 
 🎯 Primero selecciona una fila.
 ⏳ Tiempo disponible: 90 segundos.`;
@@ -681,7 +684,7 @@ async function sendColumns(
         game.chat,
         `🍓 *YAE BATALLA NAVAL*
 
-🎮 Jugador: ${tag(game.players[game.turn])}
+🎮 Jugador: ${tag(game.players[game.turn], sock)}
 
 🎯 Fila seleccionada: *${row}*
 
@@ -769,6 +772,7 @@ function schedule(
                 current.turn === 0 ? 1 : 0;
 
             const result = finishGame(
+                sock,
                 stored,
                 winner,
                 'Tiempo agotado',
@@ -817,6 +821,7 @@ async function expireIfNeeded(
         game.turn === 0 ? 1 : 0;
 
     const result = finishGame(
+        sock,
         stored,
         winner,
         'Tiempo agotado',
@@ -919,7 +924,7 @@ export default async function (
                 text: `🍓 *TOP BATALLA NAVAL*
 
 ${rows.map((row, index) =>
-    `${index + 1}. ${tag(row.player)} — ${row.wins} victorias`
+    `${index + 1}. ${tag(row.player, sock, msg)} — ${row.wins} victorias`
 ).join('\n')}`,
                 mentions: rows.map(row => row.player)
             },
@@ -1032,6 +1037,7 @@ ${rows.map((row, index) =>
             sender === game.players[0] ? 1 : 0;
 
         const result = finishGame(
+            sock,
             stored,
             winner,
             'Rendición',
@@ -1209,6 +1215,7 @@ ${remainingShips(game.fleets[index])}`
 
         if (allSunk(target)) {
             const result = finishGame(
+                sock,
                 stored,
                 game.turn,
                 'Todos los barcos enemigos fueron hundidos',
@@ -1304,9 +1311,9 @@ ${remainingShips(game.fleets[index])}`
             chat,
             `🍓 *YAE BATALLA NAVAL*
 
-🚢 ${tag(sender)} ha desafiado a:
+🚢 ${tag(sender, sock, msg)} ha desafiado a:
 
-⚔️ ${tag(target)}
+⚔️ ${tag(target, sock, msg)}
 
 🛡️ Cada jugador tendrá:
 🚢 Un barco de 3 casillas

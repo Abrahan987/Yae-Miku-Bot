@@ -1,3 +1,4 @@
+import { displayUserName } from '../lib/display-name.ts';
 
 import { isJidGroup } from 'baileys';
 import { sendInteractiveList } from '../lib/interactive.ts';
@@ -94,8 +95,8 @@ function getBotId(sock: any): string {
         .replace(/:\d+(?=@)/, '');
 }
 
-function mention(jid: string): string {
-    return `@${jid.split('@')[0]}`;
+function mention(jid: string, sock: any, msg?: any): string {
+    return `@${displayUserName(jid, msg, sock)}`;
 }
 
 function gameKey(game: Game): string {
@@ -207,8 +208,8 @@ function healthBar(value: number): string {
         '░'.repeat(10 - filled);
 }
 
-function renderFighter(fighter: Fighter): string {
-    return `${mention(fighter.jid)}
+function renderFighter(sock: any, fighter: Fighter): string {
+    return `${mention(fighter.jid, sock)}
 
 ❤️ HP: ${fighter.hp}/${MAX_HP}
 ${healthBar(fighter.hp)}
@@ -218,18 +219,18 @@ ${healthBar(fighter.hp)}
 🛡️ Defensa: ${fighter.guard ? 'Activa' : 'Inactiva'}`;
 }
 
-function renderGame(game: Game): string {
+function renderGame(sock: any, game: Game): string {
     const [first, second] = game.fighters;
 
     return `🍓 *YAE DUELO RPG*
 
 ⚔️ *JUGADOR 1*
-${renderFighter(first)}
+${renderFighter(sock, first)}
 
 ━━━━━━━━━━━━━━
 
 🪷 *JUGADOR 2*
-${renderFighter(second)}
+${renderFighter(sock, second)}
 
 ━━━━━━━━━━━━━━`;
 }
@@ -267,6 +268,7 @@ function addStat(
 }
 
 function completeGame(
+    sock: any,
     stored: Stored,
     game: Game,
     winnerIndex: PlayerIndex,
@@ -365,12 +367,12 @@ function completeGame(
 
     clearTimer(game);
 
-    return `${renderGame(game)}
+    return `${renderGame(sock, game)}
 
 🏆 *¡COMBATE FINALIZADO!*
 
-👑 Ganador: ${mention(winner)}
-💔 Perdedor: ${mention(loser)}
+👑 Ganador: ${mention(winner, sock)}
+💔 Perdedor: ${mention(loser, sock)}
 
 🍥 Motivo: ${reason}
 
@@ -490,9 +492,9 @@ async function sendTurn(
         game.chat,
         `${announcement
             ? `${announcement}\n\n`
-            : ''}${renderGame(game)}
+            : ''}${renderGame(sock, game)}
 
-🎮 *Turno de ${mention(fighter.jid)}*
+🎮 *Turno de ${mention(fighter.jid, sock, msg)}*
 
 ⏳ Tienes 90 segundos para actuar.
 🌸 Selecciona una habilidad.`,
@@ -549,6 +551,7 @@ function schedule(
                 current.turn === 0 ? 1 : 0;
 
             const result = completeGame(
+                sock,
                 stored,
                 current,
                 winner,
@@ -600,6 +603,7 @@ async function expireIfNeeded(
         game.turn === 0 ? 1 : 0;
 
     const result = completeGame(
+        sock,
         stored,
         game,
         winner,
@@ -639,6 +643,7 @@ function findMention(msg: any): string | undefined {
 }
 
 function applyAction(
+    sock: any,
     game: Game,
     action: Action
 ): {
@@ -682,8 +687,8 @@ function applyAction(
         );
 
         announcement = action === 'atacar'
-            ? `⚔️ ${mention(actor.jid)} atacó e infligió *${damage} HP*.`
-            : `🔮 ${mention(actor.jid)} lanzó magia e infligió *${damage} HP*.`;
+            ? `⚔️ ${mention(actor.jid, sock)} atacó e infligió *${damage} HP*.`
+            : `🔮 ${mention(actor.jid, sock)} lanzó magia e infligió *${damage} HP*.`;
 
         if (critical) {
             announcement += '\n🔥 ¡Golpe crítico!';
@@ -702,7 +707,7 @@ function applyAction(
         );
 
         announcement =
-            `🛡️ ${mention(actor.jid)} activó su escudo y recuperó maná.`;
+            `🛡️ ${mention(actor.jid, sock)} activó su escudo y recuperó maná.`;
     }
 
     if (action === 'curar') {
@@ -717,7 +722,7 @@ function applyAction(
         actor.heals--;
 
         announcement =
-            `💚 ${mention(actor.jid)} recuperó *${recovered} HP*.`;
+            `💚 ${mention(actor.jid, sock)} recuperó *${recovered} HP*.`;
     }
 
     actor.mp = Math.min(
@@ -809,7 +814,7 @@ export default async function (
                 text: `🍓 *TOP DUELOS RPG*
 
 ${rows.map((user, index) =>
-    `${index + 1}. ${mention(user.player)} — ${user.wins} victorias`
+    `${index + 1}. ${mention(user.player, sock, msg)} — ${user.wins} victorias`
 ).join('\n')}`,
                 mentions: rows.map(user => user.player)
             },
@@ -928,6 +933,7 @@ ${rows.map((user, index) =>
             index === 0 ? 1 : 0;
 
         const result = completeGame(
+            sock,
             stored,
             game,
             winner,
@@ -1036,12 +1042,14 @@ ${rows.map((user, index) =>
         }
 
         const result = applyAction(
+            sock,
             game,
             selected
         );
 
         if (result.winner !== null) {
             const text = completeGame(
+                sock,
                 stored,
                 game,
                 result.winner,
@@ -1136,9 +1144,9 @@ ${rows.map((user, index) =>
             chat,
             `🍓 *YAE DUELO RPG*
 
-⚔️ ${mention(sender)} ha desafiado a:
+⚔️ ${mention(sender, sock, msg)} ha desafiado a:
 
-🪷 ${mention(target)}
+🪷 ${mention(target, sock, msg)}
 
 ❤️ Vida inicial: 100 HP
 🔮 Maná inicial: 30 MP

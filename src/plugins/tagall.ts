@@ -1,3 +1,4 @@
+import { displayUserName } from '../lib/display-name.ts';
 export const command = ['tagall', 'todos', 'invocar'];
 export const category = 'admin';
 export const description = 'Menciona a todos los miembros del grupo.';
@@ -13,16 +14,16 @@ export default async function (sock: any, msg: any, extra: any) {
 
     try {
         const metadata = await sock.groupMetadata(chatId);
-        const participants: any[] = metadata?.participants || [];
-        const jids = participants.map((p: any) => p.id).filter(Boolean);
+        const participants: any[] = (metadata?.participants || []).filter((p: any) => p.id);
+        const jids = participants.map((p: any) => p.id);
         const pesan = (extra?.args || []).join(' ').trim() || 'Revivan 🪷';
 
         let texto = `🪷 *INVOCACIÓN GENERAL*\n\n` +
             `🍓 ${pesan}\n\n` +
             `🍥 Miembros: ${jids.length}\n\n`;
 
-        for (const jid of jids) {
-            texto += `> @${jid.split('@')[0]}\n`;
+        for (const p of participants) {
+            texto += `> @${displayUserName(p.id, msg, sock, p)}\n`;
         }
 
         return sock.sendMessage(chatId, { text: texto, mentions: jids }, { quoted: msg });

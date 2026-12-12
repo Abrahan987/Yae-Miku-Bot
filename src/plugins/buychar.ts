@@ -1,10 +1,10 @@
-import { withGacha, getCatalog, getSales, getClaim, removeSale, transferClaim, transaction, getYen, addYen, displayName, afterCommand } from '../lib/gacha.ts';
+import { withGacha, getCatalog, getSales, getClaim, removeSale, transferClaim, transaction, getYen, addYen, afterCommand } from '../lib/gacha.ts';
 
 export const command = ['buyc', 'buycharacter', 'buychar'];
 export const category = 'gacha';
 export const description = 'Comprar un personaje en venta.';
 
-export default withGacha(async ({ chatId, userJid, extra, reply }) => {
+export default withGacha(async ({ displayName, chatId, userJid, extra, reply }) => {
     const query = afterCommand(extra).toLowerCase();
     if (!query) return reply('COMPRA', `Debes especificar un personaje para comprar.\n> Ejemplo » *${extra.command} Yuki Suou*`);
 

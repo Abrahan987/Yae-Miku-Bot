@@ -1,5 +1,6 @@
+import { displayUserName } from '../lib/display-name.ts';
 import { addWarning } from '../lib/database.ts';
-import { resolveTarget, isAdminP, num } from '../lib/participants.ts';
+import { resolveTarget, isAdminP } from '../lib/participants.ts';
 
 export const command = ['warn', 'advertir', 'aviso'];
 export const category = 'admin';
@@ -46,7 +47,7 @@ export default async function (sock: any, msg: any, extra: any) {
                 {
                     text:
                         `🚨 *ADVERTENCIA MÁXIMA ALCANZADA*\n\n` +
-                        `🪷 @${num(target.id)} ha recibido 3 advertencias.\n` +
+                        `🪷 @${displayUserName(target.id, msg, sock, target)} ha recibido 3 advertencias.\n` +
                         `❌ Se ha expulsado automáticamente.`,
                     mentions: [target.id]
                 },
@@ -59,7 +60,7 @@ export default async function (sock: any, msg: any, extra: any) {
             {
                 text:
                     `⚠️ *ADVERTENCIA*\n\n` +
-                    `🪷 @${num(target.id)}\n` +
+                    `🪷 @${displayUserName(target.id, msg, sock, target)}\n` +
                     `📌 Tiene ${total}/3 advertencias.`,
                 mentions: [target.id]
             },

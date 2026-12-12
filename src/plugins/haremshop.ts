@@ -1,10 +1,10 @@
-import { withGacha, getCatalog, getSales, valueMap, displayName, charValue, paginate, pageArg, fmtTime, SALE_TTL } from '../lib/gacha.ts';
+import { withGacha, getCatalog, getSales, valueMap, charValue, paginate, pageArg, fmtTime, SALE_TTL } from '../lib/gacha.ts';
 
 export const command = ['wshop', 'haremshop', 'tiendawaifus'];
 export const category = 'gacha';
 export const description = 'Ver los personajes en venta.';
 
-export default withGacha(async ({ chatId, args, extra, reply }) => {
+export default withGacha(async ({ displayName, chatId, args, extra, reply }) => {
     const { byId } = getCatalog();
     const sales = getSales(chatId).filter((s) => byId.has(s.charId));
 

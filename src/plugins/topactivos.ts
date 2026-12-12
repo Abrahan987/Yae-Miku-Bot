@@ -1,3 +1,4 @@
+import { displayUserName } from '../lib/display-name.ts';
 
 import { getTopActive } from '../lib/database.ts';
 
@@ -94,8 +95,7 @@ export default async function (
                 const jid =
                     user.jid || '';
 
-                const userNumber =
-                    jid.split('@')[0];
+                const name = displayUserName(jid, msg, sock);
 
                 const messages =
                     Number(
@@ -103,7 +103,7 @@ export default async function (
                     ) || 0;
 
                 rankingText +=
-                    `${medal} #${position} • @${userNumber}\n` +
+                    `${medal} #${position} • @${name}\n` +
                     `   💬 ${messages} mensajes\n\n`;
             }
         );

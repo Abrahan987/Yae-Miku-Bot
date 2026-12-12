@@ -1,3 +1,5 @@
+import { displayUserName } from '../lib/display-name.ts';
+
 export const command = ['close', 'cerrar'];
 export const category = 'admin';
 export const description = 'Cierra el grupo para que solo los administradores puedan enviar mensajes.';
@@ -30,7 +32,7 @@ export default async function (sock: any, msg: any, extra: any) {
             const botJid = `${botNum}@s.whatsapp.net`;
 
             return sock.sendMessage(chatId, {
-                text: `✧ @${botNum} debe ser administrador del grupo para poder cerrarlo.`,
+                text: `✧ @${displayUserName(botJid, msg, sock, sock.user)} debe ser administrador del grupo para poder cerrarlo.`,
                 mentions: [botJid]
             }, { quoted: msg });
         }

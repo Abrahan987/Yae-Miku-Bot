@@ -1,3 +1,4 @@
+import { displayUserName } from '../lib/display-name.ts';
 import { getUser, updateUser, getCooldown, setCooldown } from '../lib/database.ts';
 import { resolveTarget } from '../lib/participants.ts';
 
@@ -64,7 +65,7 @@ export default async function (sock: any, msg: any, extra: any) {
         }
 
         const chance = Math.random();
-        const targetNumber = target.split('@')[0];
+        const targetName = displayUserName(target, msg, sock);
 
         setCooldown(sender, 'steal', now + 2 * 60 * 60 * 1000);
 
@@ -85,13 +86,13 @@ export default async function (sock: any, msg: any, extra: any) {
                 banned: sender_user.banned
             });
 
-            return msg.reply(
+            const text =
                 `✅ *ROBO EXITOSO*\n\n` +
-                `🪷 Le robaste *¥${stolen.toLocaleString()}* a @${targetNumber}\n` +
+                `🪷 Le robaste *¥${stolen.toLocaleString()}* a @${targetName}\n` +
                 `💰 Tu saldo: *¥${newSenderBalance.toLocaleString()}*\n` +
                 `⏳ Próximo robo en: *2 horas*\n\n` +
-                `📌 ¡Suerte en tu próximo robo!`
-            );
+                `📌 ¡Suerte en tu próximo robo!`;
+            return sock.sendMessage(msg.from, { text, mentions: [target] }, { quoted: msg });
         } else {
             const loss = Math.floor(Math.random() * (2000 - 500 + 1)) + 500;
             const newSenderBalance = Math.max(0, (sender_user.yen || 0) - loss);

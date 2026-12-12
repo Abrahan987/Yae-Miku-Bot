@@ -1,10 +1,10 @@
-import { withGacha, y, getCatalog, findCharacter, getClaim, getCharRow, valueMap, displayName, charValue, fmtTime, afterCommand } from '../lib/gacha.ts';
+import { withGacha, y, getCatalog, findCharacter, getClaim, getCharRow, valueMap, charValue, fmtTime, afterCommand } from '../lib/gacha.ts';
 
 export const command = ['charinfo', 'winfo', 'waifuinfo'];
 export const category = 'gacha';
 export const description = 'Ver información de un personaje.';
 
-export default withGacha(async ({ chatId, extra, reply, send }) => {
+export default withGacha(async ({ displayName, chatId, extra, reply, send }) => {
     const query = afterCommand(extra);
     if (!query) return reply('PERSONAJE', `Por favor, proporciona el nombre de un personaje.\n> Ejemplo » *${extra.command} Yuki Suou*`);
 

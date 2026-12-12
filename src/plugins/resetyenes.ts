@@ -1,3 +1,4 @@
+import { displayUserName } from '../lib/display-name.ts';
 import { db, getUserBalance } from '../lib/database.ts';
 import { isOwner, deco, warn } from '../lib/perms.ts';
 import { resolveTarget } from '../lib/participants.ts';
@@ -58,7 +59,7 @@ export default async function (sock: any, msg: any, extra: any, _db: any, rawMsg
         return sock.sendMessage(
             msg.from,
             {
-                text: deco('𝚁𝙴𝚂𝙴𝚃 𝙳𝙴 𝚈𝙴𝙽𝙴𝚂', `🪷 Se restablecieron los yenes disponibles y del banco de @${target.split('@')[0]}.`),
+                text: deco('𝚁𝙴𝚂𝙴𝚃 𝙳𝙴 𝚈𝙴𝙽𝙴𝚂', `🪷 Se restablecieron los yenes disponibles y del banco de @${displayUserName(target, msg, sock)}.`),
                 mentions: [target]
             },
             { quoted: msg }
