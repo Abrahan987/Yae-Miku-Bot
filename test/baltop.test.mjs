@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { generateWAMessageContent, proto } from 'baileys';
 
-test('baltop identifies global ranking entries without mentioning outsiders', async t => {
+test('baltop prefers usernames and falls back to saved names', async t => {
     const previous = process.cwd();
     const dir = mkdtempSync(join(tmpdir(), 'yae-baltop-'));
     process.chdir(dir);
@@ -35,12 +35,12 @@ test('baltop identifies global ranking entries without mentioning outsiders', as
         { id: archivedLid }
     ];
     const insert = db.prepare('INSERT INTO users (jid, name, lid, yen, bank) VALUES (?, ?, ?, ?, ?)');
-    insert.run(artist, '', '', 80, 10);
-    insert.run(quiet, '', quietLid, 10, 70);
+    insert.run(artist, 'Ana Artista', '', 80, 10);
+    insert.run(quiet, 'Quiet Ana', quietLid, 10, 70);
     insert.run(sender, 'Luna Mar', '', 60, 10);
-    insert.run(outsider, '', '', 7, 53);
-    insert.run(otherOutsider, '', '', 40, 10);
-    insert.run(archived, '', '', 0, 1);
+    insert.run(outsider, 'Luna Pública', '', 7, 53);
+    insert.run(otherOutsider, 'Otra Persona', '', 40, 10);
+    insert.run(archived, 'Persona Archivada', '', 0, 1);
     db.prepare('INSERT INTO whatsapp_name_aliases (lid, phone) VALUES (?, ?)').run(archivedLid, archived);
     insert.run('44115555@s.whatsapp.net', 'Saldo cero', '', 0, 0);
     const balances = () => db.prepare('SELECT jid, yen, bank FROM users ORDER BY jid').all();
@@ -73,20 +73,17 @@ test('baltop identifies global ranking entries without mentioning outsiders', as
 
     const board = await run(group, 'baltop', 10);
     assert.deepEqual(board.rows.map(line => line.match(/¥(\d+)\s*$/u)?.[1]), ['90', '80', '70', '60', '50', '1']);
-    assert.match(board.rows[0], /@ana\.arte/u);
-    assert.match(board.rows[0], /@98883333 \(@ana\.arte\)/u);
-    assert.match(board.rows[1], /@98882222\b/u);
+    assert.match(board.rows[0], /^\d+\. \*@ana\.arte\*/u);
+    assert.doesNotMatch(board.rows[0], /@98883333/u);
+    assert.match(board.rows[1], /^\d+\. \*Quiet Ana\*/u);
     assert.match(board.rows[2], /Luna Mar/u);
-    assert.ok(board.mentions.includes(artistLid));
-    assert.ok(board.mentions.includes(quietLid));
-    assert.match(board.rows[5], /@98886666\b/u);
-    assert.ok(board.mentions.includes(archivedLid));
-    for (const jid of [quiet, archived, outsider, otherOutsider]) assert.ok(!board.mentions.includes(jid));
-    const unknownLabels = board.rows.slice(3, 5).map(line => line.replace(/^\d+\.\s*/u, '').split('—')[0].trim());
-    assert.notEqual(unknownLabels[0], unknownLabels[1]);
-    assert.doesNotMatch(unknownLabels.join(' '), /98882222|44114444|@s\.whatsapp\.net/u);
+    assert.match(board.rows[5], /^\d+\. \*Persona Archivada\*/u);
+    assert.deepEqual(board.mentions, []);
+    assert.match(board.rows[3], /Luna Pública/u);
+    assert.match(board.rows[4], /Otra Persona/u);
+    assert.doesNotMatch(board.text, /98882222|44114444|@s\.whatsapp\.net/u);
 
-    await t.test('shows public usernames for group members without saved names', async () => {
+    await t.test('prefers a public username over a saved name', async () => {
         const queried = [];
         const sock = {
             async executeUSyncQuery(query) {
@@ -96,8 +93,9 @@ test('baltop identifies global ranking entries without mentioning outsiders', as
         };
         const named = await run(group, 'baltop', 10, sock);
         assert.ok(queried.includes(quiet));
-        assert.match(named.rows[1], /@98882222 \(@quiet\.ana\)/u);
-        assert.ok(named.mentions.includes(quietLid));
+        assert.match(named.rows[1], /^\d+\. \*@quiet\.ana\*/u);
+        assert.doesNotMatch(named.rows[1], /Quiet Ana|@98882222/u);
+        assert.deepEqual(named.mentions, []);
     });
 
     assert.equal((await run(group, 'eboard', 2)).rows.length, 2);
@@ -118,15 +116,16 @@ test('baltop identifies global ranking entries without mentioning outsiders', as
         };
         const first = await run(group, 'baltop', 10, sock);
         assert.ok(queried.includes(outsider) && queried.includes(otherOutsider));
-        assert.ok(!queried.includes(sender) && !queried.includes(artist));
-        assert.match(first.rows[3], /@luna\.publica\b/u);
+        assert.ok(queried.includes(sender) && queried.includes(artist));
+        assert.match(first.rows[3], /^\d+\. \*@luna\.publica\*/u);
+        assert.match(first.rows[4], /Otra Persona/u);
         assert.doesNotMatch(first.rows[4], /32344332|44114444/u);
-        for (const jid of [outsider, otherOutsider]) assert.ok(!first.mentions.includes(jid));
+        assert.deepEqual(first.mentions, []);
 
         queried.length = 0;
         const again = await run(group, 'baltop', 10, sock);
-        assert.match(again.rows[3], /@luna\.publica\b/u);
-        for (const known of [outsider, sender, artist, artistLid]) assert.ok(!queried.includes(known));
+        assert.match(again.rows[3], /^\d+\. \*@luna\.publica\*/u);
+        assert.deepEqual(queried, []);
     });
     assert.deepEqual(balances(), before);
 

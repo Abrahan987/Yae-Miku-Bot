@@ -1,7 +1,6 @@
 import { displayUserName, knownUserAddresses } from '../lib/display-name.ts';
 import { getUserBalance, db, getCooldown } from '../lib/database.ts';
-import { createMentions } from '../lib/mentions.ts';
-import { resolveTarget } from '../lib/participants.ts';
+import { findParticipant, resolveTarget } from '../lib/participants.ts';
 import { decodeJid } from '#simple';
 import { displayUsername, USyncQuery, USyncUser, validateUsername } from 'baileys';
 import { LRUCache } from 'lru-cache';
@@ -90,37 +89,25 @@ export default async function (sock: any, msg: any, extra: any) {
             if (!rows.length) return msg.reply('❌ No hay datos disponibles en el ranking económico.');
             const chat = msg.from || msg.chat;
             const participants = msg.isGroup ? extra.participants || extra.groupMetadata?.participants || [] : [];
-            const tags = createMentions(chat, sock, msg, participants);
-            const members = new Map(participants.map((p: any) => [decodeJid(p?.id), p] as const));
             const entries = rows.map(row => {
-                const memberId = members.size
-                    ? tags.ids(knownUserAddresses(row.jid)).find(id => members.has(id))
+                const addresses = knownUserAddresses(row.jid);
+                const participant = participants.length
+                    ? findParticipant(participants, ...addresses)
                     : undefined;
-                const hint = (memberId && members.get(memberId)) || row.name;
-                return { row, memberId, name: displayUserName(row.jid, msg, sock, hint) };
+                return {
+                    row,
+                    addresses,
+                    name: displayUserName(row.jid, msg, sock, participant || row.name)
+                };
             });
-            const handles = await lookupBoardUsernames(sock, entries
-                .filter(entry => entry.name === 'Usuario')
-                .map(entry => decodeJid(entry.row.jid)));
-            const mentions = new Set<string>();
+            const handles = await lookupBoardUsernames(sock, entries.flatMap(entry => entry.addresses));
             let text = `🍓 *ECONOMY BOARD*\n\n`;
-            entries.forEach(({ row, memberId, name }, index) => {
+            entries.forEach(({ row, addresses, name }, index) => {
                 const total = BigInt(row.yen || 0) + BigInt(row.bank || 0);
-                let label = handles.get(decodeJid(row.jid)) || name;
-                if (memberId) {
-                    const mention = tags.tag(memberId);
-                    mentions.add(memberId);
-                    if (label === 'Usuario' || label === mention) label = mention;
-                    else label = `${mention} (${label})`;
-                } else if (label === 'Usuario') {
-                    const phone = /^(\d{5,})@s\.whatsapp\.net$/.exec(decodeJid(row.jid));
-                    label = `Cuenta #${row.accountId}` + (phone ? ` (…${phone[1].slice(-4)})` : '');
-                }
+                const label = addresses.map(id => handles.get(id)).find(Boolean) || name;
                 text += `${index + 1}. *${label}* — ¥${formatYen(total)}\n`;
             });
-            return mentions.size
-                ? sock.sendMessage(chat, { text, mentions: [...mentions] }, { quoted: msg })
-                : msg.reply(text);
+            return msg.reply(text);
         }
         if (['einfo', 'cooldowns', 'economyinfo', 'infoeconomy'].includes(action)) {
             const now = Date.now();
