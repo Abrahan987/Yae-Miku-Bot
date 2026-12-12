@@ -11,6 +11,7 @@ const savedUsernames = new LRUCache<string, string>({ max: 5000 });
 const savedAliases = new LRUCache<string, string>({ max: 5000 });
 let saveName: StatementSync;
 let findName: StatementSync;
+let findAddresses: StatementSync;
 let saveUsername: StatementSync;
 let findUsername: StatementSync;
 let saveAlias: StatementSync;
@@ -62,6 +63,15 @@ function userIds(...values: unknown[]): string[] {
 
 function usernameOf(value: unknown): string {
     return typeof value === 'string' && validateUsername(value).isValid ? stripUsernamePrefix(value) : '';
+}
+
+/** Start with the account's own address, then try its recorded phone/LID aliases. */
+export function knownUserAddresses(jid: string): string[] {
+    const ids = userIds(jid);
+    if (!ids.length) return [jid];
+    findAddresses ??= db.prepare(`${linkedIds} SELECT jid FROM linked WHERE jid <> ''`);
+    const rows = findAddresses.all({ first: ids[0], second: ids[1] || ids[0] });
+    return [...new Set([...ids, ...rows.map(row => String(row.jid))])];
 }
 
 function storedUsername(ids: string[]): string | undefined {
