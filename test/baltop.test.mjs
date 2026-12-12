@@ -42,6 +42,7 @@ test('baltop prefers usernames and falls back to saved names', async t => {
     insert.run(otherOutsider, 'Otra Persona', '', 40, 10);
     insert.run(archived, 'Persona Archivada', '', 0, 1);
     insert.run('44118888@c.us', 'Nombre Legacy', '', 5, 0);
+    insert.run('44112223@s.whatsapp.net', '', '', 2, 0);
     db.prepare('INSERT INTO whatsapp_name_aliases (lid, phone) VALUES (?, ?)').run(archivedLid, archived);
     insert.run('44115555@s.whatsapp.net', 'Saldo cero', '', 0, 0);
     const balances = () => db.prepare('SELECT jid, yen, bank FROM users ORDER BY jid').all();
@@ -73,13 +74,14 @@ test('baltop prefers usernames and falls back to saved names', async t => {
     }
 
     const board = await run(group, 'baltop', 10);
-    assert.deepEqual(board.rows.map(line => line.match(/¥(\d+)\s*$/u)?.[1]), ['90', '80', '70', '60', '50', '5', '1']);
+    assert.deepEqual(board.rows.map(line => line.match(/¥(\d+)\s*$/u)?.[1]), ['90', '80', '70', '60', '50', '5', '2', '1']);
     assert.match(board.rows[0], /^\d+\. \*@ana\.arte\*/u);
     assert.doesNotMatch(board.rows[0], /@98883333/u);
     assert.match(board.rows[1], /^\d+\. \*Quiet Ana\*/u);
     assert.match(board.rows[2], /Luna Mar/u);
     assert.match(board.rows[5], /^\d+\. \*Nombre Legacy\*/u);
-    assert.match(board.rows[6], /^\d+\. \*Persona Archivada\*/u);
+    assert.match(board.rows[6], /^\d+\. \*44112223\*/u);
+    assert.match(board.rows[7], /^\d+\. \*Persona Archivada\*/u);
     assert.deepEqual(board.mentions, []);
     assert.match(board.rows[3], /Luna Pública/u);
     assert.match(board.rows[4], /Otra Persona/u);
@@ -102,7 +104,7 @@ test('baltop prefers usernames and falls back to saved names', async t => {
 
     assert.equal((await run(group, 'eboard', 2)).rows.length, 2);
     const direct = await run(sender, 'economyboard', 10);
-    assert.equal(direct.rows.length, 7);
+    assert.equal(direct.rows.length, 8);
     assert.deepEqual(direct.mentions, []);
 
     await t.test('uses public directory handles for outsiders and reuses known identities', async () => {
@@ -145,7 +147,8 @@ test('baltop prefers usernames and falls back to saved names', async t => {
         assert.ok(queried.includes(unreachable));
         assert.equal(offline.rows.length, 1);
         assert.match(offline.rows[0], /¥100\s*$/u);
-        assert.doesNotMatch(offline.text, /44117777/u);
+        assert.match(offline.rows[0], /^\d+\. \*44117777\*/u);
+        assert.doesNotMatch(offline.text, /Usuario/u);
         assert.deepEqual(offline.mentions, []);
     });
 });

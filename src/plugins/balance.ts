@@ -1,6 +1,5 @@
 import { displayUserName, knownUserAddresses } from '../lib/display-name.ts';
 import { getUserBalance, db, getCooldown } from '../lib/database.ts';
-import { createMentions } from '../lib/mentions.ts';
 import { findParticipant, resolveTarget } from '../lib/participants.ts';
 import { decodeJid } from '#simple';
 import { displayUsername, USyncQuery, USyncUser, validateUsername } from 'baileys';
@@ -91,42 +90,31 @@ export default async function (sock: any, msg: any, extra: any) {
 
             const chat = msg.from || msg.chat;
             const participants = msg.isGroup ? extra.participants || extra.groupMetadata?.participants || [] : [];
-            const tags = createMentions(chat, sock, msg, participants);
-            const mentions = new Set<string>();
-
             const entries = rows.map(row => {
                 const addresses = knownUserAddresses(row.jid);
                 const participant = participants.length
                     ? findParticipant(participants, ...addresses)
                     : undefined;
-                const memberId = participant
-                    ? tags.ids([participant.id, participant.lid, participant.phoneNumber, ...addresses]).find(Boolean)
-                    : undefined;
                 const displayedName = displayUserName(row.jid, msg, sock, participant || row.name);
-                const name = displayedName !== 'Usuario' ? displayedName : row.name || 'Usuario';
+                const savedName = String(row.name || '').trim();
+                const name = displayedName !== 'Usuario'
+                    ? displayedName
+                    : savedName && savedName.toLowerCase() !== 'usuario'
+                        ? savedName
+                        : decodeJid(row.jid).split('@')[0].split(':')[0] || 'Usuario';
 
-                return { row, addresses, memberId, name };
+                return { row, addresses, name };
             });
-
             const handles = await lookupBoardUsernames(sock, entries.flatMap(entry => entry.addresses));
             let text = `🍓 *ECONOMY BOARD*\n\n`;
 
-            entries.forEach(({ row, addresses, memberId, name }, index) => {
+            entries.forEach(({ row, addresses, name }, index) => {
                 const total = BigInt(row.yen || 0) + BigInt(row.bank || 0);
-                const handle = addresses.map(id => handles.get(id)).find(Boolean);
-                let label = handle || name;
-
-                if (handle && memberId) {
-                    mentions.add(memberId);
-                    label = tags.tag(memberId);
-                }
-
+                const label = addresses.map(id => handles.get(id)).find(Boolean) || name;
                 text += `${index + 1}. *${label}* — ¥${formatYen(total)}\n`;
             });
 
-            return mentions.size
-                ? sock.sendMessage(chat, { text, mentions: [...mentions] }, { quoted: msg })
-                : msg.reply(text);
+            return msg.reply(text);
         }
 
         if (['einfo', 'cooldowns', 'economyinfo', 'infoeconomy'].includes(action)) {
