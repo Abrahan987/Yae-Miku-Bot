@@ -100,7 +100,7 @@ export default async function (sock: any, msg: any, extra: any) {
                 return { row, memberId, name: displayUserName(row.jid, msg, sock, hint) };
             });
             const handles = await lookupBoardUsernames(sock, entries
-                .filter(entry => !entry.memberId && entry.name === 'Usuario')
+                .filter(entry => entry.name === 'Usuario')
                 .map(entry => decodeJid(entry.row.jid)));
             const mentions = new Set<string>();
             let text = `🍓 *ECONOMY BOARD*\n\n`;

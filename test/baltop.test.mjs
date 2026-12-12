@@ -86,6 +86,20 @@ test('baltop identifies global ranking entries without mentioning outsiders', as
     assert.notEqual(unknownLabels[0], unknownLabels[1]);
     assert.doesNotMatch(unknownLabels.join(' '), /98882222|44114444|@s\.whatsapp\.net/u);
 
+    await t.test('shows public usernames for group members without saved names', async () => {
+        const queried = [];
+        const sock = {
+            async executeUSyncQuery(query) {
+                queried.push(...query.users.map(user => user.id));
+                return { list: [{ id: quiet, username: 'quiet.ana' }] };
+            }
+        };
+        const named = await run(group, 'baltop', 10, sock);
+        assert.ok(queried.includes(quiet));
+        assert.match(named.rows[1], /@98882222 \(@quiet\.ana\)/u);
+        assert.ok(named.mentions.includes(quietLid));
+    });
+
     assert.equal((await run(group, 'eboard', 2)).rows.length, 2);
     const direct = await run(sender, 'economyboard', 10);
     assert.equal(direct.rows.length, 6);
