@@ -1,10 +1,12 @@
 import axios from 'axios'
+import ytdl from '@distube/ytdl-core'
 import { randomUUID } from 'node:crypto'
 import { createWriteStream, promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import { playAudioCache, type CachedAudio } from '../lib/play_cache.ts'
 
 export const command = ['play', 'mp3', 'ytmp3', 'ytaudio', 'playaudio']
 export const category = 'descargas'
@@ -13,8 +15,8 @@ export const description = 'Busca y descarga canciones de YouTube.'
 const API = 'https://stellarwa.xyz/youtube'
 const Y2META_API = 'https://cnv.cx/v2'
 const FRAME_ORIGIN = 'https://frame.y2meta-uk.com'
-const MAX_SIZE = 40 * 1024 * 1024
 const processing = new Set<string>()
+const pendingDownloads = new Map<string, { promise: Promise<CachedAudio>; waiters: number }>()
 
 const headers = {
     'User-Agent': 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36',
@@ -65,6 +67,64 @@ async function searchVideo(query: string) {
     return data.result
 }
 
+async function saveAudioStream(
+    stream: NodeJS.ReadableStream,
+    file: string,
+    source: string,
+    mimetype?: string,
+    extension?: string,
+    expectedLength = 0
+) {
+    let size = 0
+    const meter = new Transform({
+        transform(chunk, encoding, callback) {
+            size += chunk.length
+            callback(null, chunk)
+        }
+    })
+
+    await pipeline(stream, meter, createWriteStream(file))
+    if (size < 1024) throw new Error(`${source} entregó un archivo vacío o inválido`)
+    if (expectedLength && size !== expectedLength) throw new Error('Descarga incompleta')
+
+    const handle = await fs.open(file, 'r')
+    const buffer = Buffer.alloc(32)
+
+    try {
+        await handle.read(buffer, 0, buffer.length, 0)
+    } finally {
+        await handle.close()
+    }
+
+    const isM4A = buffer.toString('ascii', 4, 8) === 'ftyp'
+    const isMP3 =
+        buffer.toString('ascii', 0, 3) === 'ID3' ||
+        (buffer[0] === 0xff && (buffer[1] & 0xe0) === 0xe0)
+    const isWebM = buffer[0] === 0x1a && buffer[1] === 0x45 &&
+        buffer[2] === 0xdf && buffer[3] === 0xa3
+    const isOgg = buffer.toString('ascii', 0, 4) === 'OggS'
+
+    if (!isM4A && !isMP3 && !isWebM && !isOgg) {
+        throw new Error(`${source} no entregó un archivo de audio válido`)
+    }
+
+    const audioType = isM4A
+        ? { mimetype: 'audio/mp4', extension: 'm4a' }
+        : isMP3
+            ? { mimetype: 'audio/mpeg', extension: 'mp3' }
+            : isWebM
+                ? { mimetype: 'audio/webm', extension: 'webm' }
+                : { mimetype: 'audio/ogg', extension: 'ogg' }
+
+    console.log(`[PLAY] ${source}: descarga completada (${(size / 1024 / 1024).toFixed(2)} MB)`)
+    return {
+        ...audioType,
+        mimetype: mimetype || audioType.mimetype,
+        extension: extension || audioType.extension,
+        size
+    }
+}
+
 async function saveAudioResponse(response: any, file: string, source: string) {
     const type = String(
         response.headers['content-type'] || ''
@@ -94,7 +154,7 @@ async function saveAudioResponse(response: any, file: string, source: string) {
             error = json.error || json.message || error
         } catch {
             if (type.includes('html')) {
-                error = 'Stellar devolvió HTML en lugar de audio'
+                error = `${source} devolvió HTML en lugar de audio`
             }
         }
 
@@ -102,70 +162,17 @@ async function saveAudioResponse(response: any, file: string, source: string) {
     }
 
     const length = Number(response.headers['content-length'] || 0)
-
-    if (length > MAX_SIZE) {
-        response.data.destroy()
-        throw new Error('El audio supera los 40 MB')
-    }
-
-    let size = 0
-
-    const limiter = new Transform({
-        transform(chunk, encoding, callback) {
-            size += chunk.length
-
-            if (size > MAX_SIZE) {
-                return callback(new Error('El audio supera los 40 MB'))
-            }
-
-            callback(null, chunk)
-        }
-    })
-
-    await pipeline(
+    return saveAudioStream(
         response.data,
-        limiter,
-        createWriteStream(file)
+        file,
+        source,
+        undefined,
+        undefined,
+        length && !response.headers['content-encoding'] ? length : 0
     )
-
-    if (size < 1024) {
-        throw new Error(`${source} entregó un archivo vacío o inválido`)
-    }
-
-    if (length && !response.headers['content-encoding'] && size !== length) {
-        throw new Error('Descarga incompleta')
-    }
-
-    const handle = await fs.open(file, 'r')
-    const buffer = Buffer.alloc(32)
-
-    try {
-        await handle.read(buffer, 0, buffer.length, 0)
-    } finally {
-        await handle.close()
-    }
-
-    const isM4A = buffer.toString('ascii', 4, 8) === 'ftyp'
-
-    const isMP3 =
-        buffer.toString('ascii', 0, 3) === 'ID3' ||
-        (buffer[0] === 0xff && (buffer[1] & 0xe0) === 0xe0)
-
-    if (!isM4A && !isMP3) {
-        throw new Error(`${source} no entregó un audio válido`)
-    }
-
-    console.log(
-        `[PLAY] ${source}: descarga completada (${(size / 1024 / 1024).toFixed(2)} MB)`
-    )
-
-    return {
-        mimetype: isM4A ? 'audio/mp4' : 'audio/mpeg',
-        extension: isM4A ? 'm4a' : 'mp3'
-    }
 }
 
-async function downloadAudio(url: string, file: string) {
+async function downloadFromStellar(url: string, file: string) {
     const response = await axios.get(API, {
         params: {
             format: 'mp3',
@@ -173,13 +180,49 @@ async function downloadAudio(url: string, file: string) {
         },
         headers,
         responseType: 'stream',
-        timeout: 120000,
-        signal: AbortSignal.timeout(180000),
+        timeout: 0,
+        signal: AbortSignal.timeout(12 * 60 * 60 * 1000),
         maxRedirects: 5,
+        maxContentLength: Infinity,
+        maxBodyLength: Infinity,
         validateStatus: () => true
     })
 
     return saveAudioResponse(response, file, 'Stellar')
+}
+
+async function downloadFromYouTube(videoId: string, file: string) {
+    const url = `https://www.youtube.com/watch?v=${videoId}`
+    const info = await ytdl.getInfo(url, {
+        lang: 'es',
+        requestOptions: {
+            headers: {
+                'User-Agent': headers['User-Agent']
+            }
+        }
+    })
+    const format = ytdl.chooseFormat(info.formats, {
+        quality: 'highestaudio',
+        filter: 'audioonly'
+    })
+
+    if (!format.hasAudio) throw new Error('YouTube no ofreció una pista de audio')
+
+    const [mime] = format.mimeType.split(';')
+    const extension = format.container === 'mp4' ? 'm4a' : format.container
+    const stream = ytdl.downloadFromInfo(info, {
+        format,
+        highWaterMark: 32 * 1024 * 1024,
+        dlChunkSize: 10 * 1024 * 1024
+    })
+
+    return saveAudioStream(
+        stream,
+        file,
+        'Scraper YouTube',
+        mime || undefined,
+        extension
+    )
 }
 
 async function getY2metaAudioUrl(videoId: string) {
@@ -249,7 +292,7 @@ async function downloadY2metaAudio(videoId: string, file: string) {
         headers: y2metaHeaders,
         responseType: 'stream',
         timeout: 0,
-        signal: AbortSignal.timeout(180000),
+        signal: AbortSignal.timeout(12 * 60 * 60 * 1000),
         maxRedirects: 10,
         maxContentLength: Infinity,
         maxBodyLength: Infinity,
@@ -257,6 +300,65 @@ async function downloadY2metaAudio(videoId: string, file: string) {
     })
 
     return saveAudioResponse(response, file, 'Y2meta')
+}
+
+async function downloadWithFallback(videoId: string): Promise<CachedAudio> {
+    const file = join(tmpdir(), `${randomUUID()}.audio`)
+    const videoUrl = `https://www.youtube.com/watch?v=${videoId}`
+    let audio: Awaited<ReturnType<typeof downloadFromYouTube>>
+
+    try {
+        console.log(`[PLAY] Extrayendo audio directamente de YouTube: ${videoId}`)
+        audio = await downloadFromYouTube(videoId, file)
+    } catch (scraperError: any) {
+        console.error('[PLAY] Extracción directa falló; usando Stellar de respaldo:', scraperError.message)
+
+        try {
+            audio = await downloadFromStellar(videoUrl, file)
+        } catch (stellarError: any) {
+            console.error('[PLAY] Stellar falló; usando Y2meta de respaldo:', stellarError.message)
+
+            try {
+                audio = await downloadY2metaAudio(videoId, file)
+            } catch (y2metaError: any) {
+                await fs.unlink(file).catch(() => {})
+                throw new Error(
+                    `YouTube: ${scraperError.message}; Stellar: ${stellarError.message}; Y2meta: ${y2metaError.message}`
+                )
+            }
+        }
+    }
+
+    try {
+        return await playAudioCache.store(videoId, file, audio.mimetype, audio.extension)
+    } catch (error) {
+        await fs.unlink(file).catch(() => {})
+        throw error
+    }
+}
+
+async function acquireAudio(videoId: string): Promise<CachedAudio> {
+    const cached = await playAudioCache.acquire(videoId)
+    if (cached) return cached
+
+    let pending = pendingDownloads.get(videoId)
+    if (!pending) {
+        pending = { promise: downloadWithFallback(videoId), waiters: 0 }
+        pendingDownloads.set(videoId, pending)
+        void pending.promise.then(
+            () => {
+                if (pendingDownloads.get(videoId) === pending) pendingDownloads.delete(videoId)
+            },
+            () => {
+                if (pendingDownloads.get(videoId) === pending) pendingDownloads.delete(videoId)
+            }
+        )
+    }
+
+    const firstWaiter = pending.waiters++ === 0
+    const audio = await pending.promise
+    if (!firstWaiter) audio.references++
+    return audio
 }
 
 async function searchYouTube(query: string) {
@@ -313,15 +415,15 @@ async function searchYouTube(query: string) {
 
 async function findVideos(query: string) {
     try {
-        const results = await searchVideo(query)
+        const results = await searchYouTube(query)
 
         if (results.length) return results
     } catch (error: any) {
-        console.error('[PLAY] Stellar Search:', error.message)
+        console.error('[PLAY] Scraper de YouTube:', error.message)
     }
 
-    console.log('[PLAY] Usando scraper de YouTube como respaldo')
-    return searchYouTube(query)
+    console.log('[PLAY] Scraper sin resultados; usando Stellar como respaldo')
+    return searchVideo(query)
 }
 
 export default async function (
@@ -349,8 +451,8 @@ export default async function (
 
     processing.add(key)
 
-    const file = join(tmpdir(), `${randomUUID()}.audio`)
     const quoted = rawMessage ?? msg
+    let audioAsset: CachedAudio | undefined
 
     try {
         const directId = getVideoId(text)
@@ -407,45 +509,44 @@ export default async function (
             `𝙳𝙴𝚂𝙲𝙰𝚁𝙶𝙰𝙽𝙳𝙾 𝙰𝚄𝙳𝙸𝙾...\n\n` +
             `ꨄ︎ ${global.nmcreador}`
 
-        void sock.sendMessage(
+        const audioPromise = acquireAudio(videoId)
+        void audioPromise.catch(() => {})
+        const infoPromise = sock.sendMessage(
             msg.from,
             {
                 image: { url: thumbnail },
                 caption: infoText
             },
             { quoted }
-        ).catch(() => msg.reply(infoText)).catch(() => {})
+        ).catch(async (error: unknown) => {
+            console.error('[PLAY] No se pudo enviar la información:', error)
+            await msg.reply(infoText)
+        })
 
-        let audio: { mimetype: string; extension: string }
+        await infoPromise
+        audioAsset = await audioPromise
 
-        try {
-            console.log(`[PLAY] Descargando desde Stellar: ${url}`)
-            audio = await downloadAudio(url, file)
-        } catch (stellarError: any) {
-            console.error('[PLAY] Stellar falló; intentando Y2meta:', stellarError.message)
-
-            try {
-                audio = await downloadY2metaAudio(videoId, file)
-            } catch (y2metaError: any) {
-                throw new Error(
-                    `Stellar: ${stellarError.message}; Y2meta: ${y2metaError.message}`
-                )
+        const fileName = `${cleanTitle(title)}.${audioAsset.extension}`
+        const asDocument = audioAsset.size > 16 * 1024 * 1024 ||
+            audioAsset.mimetype === 'audio/webm'
+        const media = asDocument
+            ? {
+                document: { url: audioAsset.file },
+                mimetype: audioAsset.mimetype,
+                fileName,
+                caption: '🍓 Audio'
             }
-        }
-
-        await sock.sendMessage(
-            msg.from,
-            {
-                audio: { url: file },
-                mimetype: audio.mimetype,
-                fileName: `${cleanTitle(title)}.${audio.extension}`,
+            : {
+                audio: { url: audioAsset.file },
+                mimetype: audioAsset.mimetype,
+                fileName,
                 ptt: false
-            },
-            {
-                quoted,
-                mediaUploadTimeoutMs: 120000
             }
-        )
+
+        await sock.sendMessage(msg.from, media, {
+            quoted,
+            mediaUploadTimeoutMs: 12 * 60 * 60 * 1000
+        })
 
     } catch (error: any) {
         console.error('[PLAY] Error:', error.message)
@@ -456,6 +557,6 @@ export default async function (
 
     } finally {
         processing.delete(key)
-        await fs.unlink(file).catch(() => {})
+        if (audioAsset) await playAudioCache.release(audioAsset)
     }
 }
