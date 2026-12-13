@@ -1,12 +1,14 @@
 import axios from 'axios'
-import ytdl from '@distube/ytdl-core'
 import { randomUUID } from 'node:crypto'
 import { createWriteStream, promises as fs } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { playAudioCache, type CachedAudio } from '../lib/play_cache.ts'
+
+const ytdl = createRequire(import.meta.url)('@distube/ytdl-core') as typeof import('@distube/ytdl-core')
 
 export const command = ['play', 'mp3', 'ytmp3', 'ytaudio', 'playaudio']
 export const category = 'descargas'
