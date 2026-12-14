@@ -135,7 +135,7 @@ async function requestMainPairingCode(
     }
 
     try {
-        const code = await sock.requestPairingCode(phone);
+        const code = await sock.requestPairingCode(phone, 'YAES-UBOT');
 
         if (activeMainSocket !== sock || !sock.ws?.isOpen) {
             return;

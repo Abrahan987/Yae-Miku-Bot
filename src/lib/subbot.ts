@@ -131,7 +131,7 @@ async function sendSubBotPairingCode(
     pairingCodeRequests.add(sock);
 
     try {
-        const code = await sock.requestPairingCode(phone);
+        const code = await sock.requestPairingCode(phone, 'YAES-UBOT');
         if (!ensureCurrent()) return;
 
         const info = await mainSocket.sendMessage(
