@@ -3,7 +3,7 @@ import path from 'path';
 import sharp from 'sharp';
 import axios from 'axios';
 import { displayUserName } from '../lib/display-name.ts';
-import { createMentions, resolveTarget } from '../lib/simple.ts';
+import { resolveTarget } from '../lib/simple.ts';
 import { db, getUser, updateUser, getWarnings } from '../lib/database.ts';
 import { getPartner, getMarriageDate, toJid } from '../lib/marry.ts';
 
@@ -28,8 +28,18 @@ interface ProfileData {
     avatar: string | null;
 }
 
+function normalizeName(value: unknown): string {
+    return String(value ?? '')
+        .normalize('NFKC')
+        .replace(/[\u0000-\u001F\u007F-\u009F]/g, ' ')
+        .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim() || 'Usuario';
+}
+
 function escapeXML(value: unknown): string {
-  return String(value ?? '').normalize('NFKC')
+    return String(value ?? '')
+        .normalize('NFKC')
         .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
@@ -39,17 +49,21 @@ function escapeXML(value: unknown): string {
 }
 
 function truncate(value: string, max: number): string {
-    const chars = Array.from(String(value));
+    const normalized = normalizeName(value);
+    const chars = Array.from(normalized);
 
     return chars.length > max
         ? chars.slice(0, max - 1).join('') + '…'
-        : value;
+        : normalized;
 }
 
 function fontSize(text: string, max = 36, min = 18): number {
     return Math.max(
         min,
-        Math.min(max, Math.floor(770 / Math.max(text.length, 1)))
+        Math.min(
+            max,
+            Math.floor(770 / Math.max(Array.from(text).length, 1))
+        )
     );
 }
 
@@ -81,25 +95,23 @@ async function createAvatar(
                 .toBuffer();
 
             return sharp(resized)
-                .composite([
-                    {
-                        input: mask,
-                        blend: 'dest-in'
-                    }
-                ])
+                .composite([{
+                    input: mask,
+                    blend: 'dest-in'
+                }])
                 .png()
                 .toBuffer();
-
         } catch {}
     }
 
     const initial = escapeXML(
-        Array.from(name.trim())[0]?.toUpperCase() || 'Y'
+        Array.from(normalizeName(name))[0]?.toUpperCase() || 'Y'
     );
 
     return sharp(Buffer.from(`
         <svg width="180" height="180"
              xmlns="http://www.w3.org/2000/svg">
+
             <defs>
                 <linearGradient id="avatar" x2="1" y2="1">
                     <stop stop-color="#ec4899"/>
@@ -124,11 +136,7 @@ async function renderProfile(data: ProfileData): Promise<Buffer> {
     const width = 1200;
     const height = data.isGroup ? 850 : 720;
 
-    const avatar = await createAvatar(
-        data.avatar,
-        data.name
-    );
-
+    const avatar = await createAvatar(data.avatar, data.name);
     const avatarBase64 = avatar.toString('base64');
 
     const backgroundPath = path.join(
@@ -229,8 +237,12 @@ async function renderProfile(data: ProfileData): Promise<Buffer> {
 
                 <linearGradient id="shade">
                     <stop stop-color="#100a17" stop-opacity=".96"/>
-                    <stop offset=".55" stop-color="#160d20" stop-opacity=".89"/>
-                    <stop offset="1" stop-color="#240d25" stop-opacity=".64"/>
+                    <stop offset=".55"
+                        stop-color="#160d20"
+                        stop-opacity=".89"/>
+                    <stop offset="1"
+                        stop-color="#240d25"
+                        stop-opacity=".64"/>
                 </linearGradient>
 
                 <linearGradient id="pink" x2="1" y2="1">
@@ -241,7 +253,9 @@ async function renderProfile(data: ProfileData): Promise<Buffer> {
 
                 <radialGradient id="glow">
                     <stop stop-color="#ec4899" stop-opacity=".28"/>
-                    <stop offset="1" stop-color="#ec4899" stop-opacity="0"/>
+                    <stop offset="1"
+                        stop-color="#ec4899"
+                        stop-opacity="0"/>
                 </radialGradient>
 
                 <style>
@@ -337,7 +351,7 @@ async function renderProfile(data: ProfileData): Promise<Buffer> {
 
             <text x="300" y="239"
                 fill="#fff1f8"
-                font-size="${fontSize(data.name, 43, 24)}"
+                font-size="${fontSize(truncate(data.name, 30), 43, 24)}"
                 font-weight="bold">${name}</text>
 
             <text x="300" y="285"
@@ -403,7 +417,7 @@ async function renderProfile(data: ProfileData): Promise<Buffer> {
                 class="label">RELACIÓN</text>
 
             <text x="163" y="595"
-                font-size="${fontSize(data.partner, 29, 18)}"
+                font-size="${fontSize(truncate(data.partner, 32), 29, 18)}"
                 font-weight="bold"
                 fill="#fff1f8">${partner}</text>
 
@@ -424,7 +438,7 @@ async function renderProfile(data: ProfileData): Promise<Buffer> {
                 font-size="20"
                 letter-spacing="3"
                 fill="#f9a8d4">
-                YAE-BAILEYS  •  ABRAHAN-M
+                YAE-BAILEYS • ABRAHAN-M
             </text>
 
         </svg>
@@ -504,27 +518,19 @@ export default async function (
             warns = getWarnings(chatId, target);
         }
 
-        const scope = createMentions(chatId, sock, msg);
-        const mentioned = [target];
-
         const partner = getPartner(target);
 
         let partnerName = 'Soltero/a';
-        let relationshipText = 'Soltero/a';
         let days: number | null = null;
 
         if (partner) {
             const partnerJid = toJid(partner);
-
-            mentioned.push(partnerJid);
 
             partnerName = displayUserName(
                 partnerJid,
                 msg,
                 sock
             );
-
-            relationshipText = scope.tag(partnerJid);
 
             const since = getMarriageDate(target);
 
@@ -542,8 +548,6 @@ export default async function (
             pp = await sock.profilePictureUrl(target, 'image');
         } catch {}
 
-        const mentions = scope.ids(mentioned);
-
         const rank = Number(rankRow?.pos ?? 1);
         const total = Number(totalRow?.total ?? 1);
         const money = `¥${yen.toLocaleString()}`;
@@ -552,7 +556,7 @@ export default async function (
 
         try {
             image = await renderProfile({
-                name,
+                name: normalizeName(name),
                 number,
                 numberLabel: target.endsWith('@lid')
                     ? 'ID'
@@ -560,7 +564,7 @@ export default async function (
                 money,
                 rank,
                 total,
-                partner: partnerName,
+                partner: normalizeName(partnerName),
                 days,
                 messages,
                 warns,
@@ -574,12 +578,12 @@ export default async function (
         const title = '🍓͜ᩧ𑂳ᰍ  𝗬𝗔𝗘 • 𝗣𝗥𝗢𝗙𝗜𝗟𝗘';
 
         const caption =
-            `ꕤ Usuario: ${scope.tag(target)}\n` +
+            `ꕤ Usuario: *${name}*\n` +
             `ꕤ Dinero: *${money}*\n` +
             `ꕤ Ranking: *#${rank}/${total}*\n` +
-            `ꕤ Pareja: ${relationshipText}` +
+            `ꕤ Pareja: *${partnerName}*` +
             (days !== null
-                ? `\nꕤ Casados: *${days} días*`
+                ? `\nꕤ Casados: *${days} día${days === 1 ? '' : 's'}*`
                 : '') +
             (msg.isGroup
                 ? `\nꕤ Mensajes: *${messages.toLocaleString()}*\n` +
@@ -620,7 +624,6 @@ export default async function (
                         title,
                         text: caption,
                         footer: 'Yae-Baileys • ABRAHAN-M',
-                        mentions,
                         buttons
                     },
                     { quoted: msg }
@@ -636,8 +639,7 @@ export default async function (
                     chatId,
                     {
                         image: media,
-                        caption: `${title}\n\n${caption}`,
-                        mentions
+                        caption: `${title}\n\n${caption}`
                     },
                     { quoted: msg }
                 );
@@ -647,13 +649,12 @@ export default async function (
         return await sock.sendMessage(
             chatId,
             {
-                text: `${title}\n\n${caption}`,
-                mentions
+                text: `${title}\n\n${caption}`
             },
             { quoted: msg }
         );
 
-    } catch (error) {
+    } catch (error: any) {
         console.error('[PERFIL ERROR]', error);
 
         return msg.reply(
