@@ -36,6 +36,7 @@ const sessionTokens = new Map<string, symbol>();
 const pendingBots = new Map<string, any>();
 const connectionTimers = new Map<string, NodeJS.Timeout>();
 const pairingCodeRequests = new WeakSet<object>();
+let subBotVersionPromise: Promise<number[]> | undefined;
 
 function canNotifyMain(mainSocket: any, mainChat: string): boolean {
     return typeof mainChat === 'string' &&
@@ -106,16 +107,29 @@ async function followMainChannel(sock: any, phone: string): Promise<void> {
     }
 }
 
-async function getVersion(): Promise<any> {
-    const liveVersion = await fetchLatestWaWebVersion();
-    if (liveVersion.isLatest) return liveVersion.version;
+async function getVersion(): Promise<number[]> {
+    if (!subBotVersionPromise) {
+        subBotVersionPromise = (async () => {
+            let versionError: unknown;
 
-    const baileysVersion = await fetchLatestBaileysVersion();
-    console.warn(
-        `[SUBBOT VERSION] No pude obtener la revision web actual; uso ${baileysVersion.version.join('.')}.`,
-        liveVersion.error
-    );
-    return baileysVersion.version;
+            try {
+                const liveVersion = await fetchLatestWaWebVersion();
+                if (liveVersion.isLatest) return liveVersion.version;
+                versionError = liveVersion.error;
+            } catch (error) {
+                versionError = error;
+            }
+
+            const baileysVersion = await fetchLatestBaileysVersion();
+            console.warn(
+                `[SUBBOT VERSION] No pude obtener la revision web actual; uso ${baileysVersion.version.join('.')}.`,
+                versionError
+            );
+            return baileysVersion.version;
+        })();
+    }
+
+    return subBotVersionPromise;
 }
 
 async function sendSubBotPairingCode(

@@ -173,26 +173,29 @@ async function startBot() {
         let { state, saveCreds } =
             await useMultiFileAuthState(sDir);
 
-        const liveWebVersion =
-            await fetchLatestWaWebVersion();
+        let version: number[] = [];
+        let versionError: unknown;
+        let isLatestVersion = false;
 
-        let version = liveWebVersion.version;
+        try {
+            const liveWebVersion = await fetchLatestWaWebVersion();
+            version = liveWebVersion.version;
+            versionError = liveWebVersion.error;
+            isLatestVersion = liveWebVersion.isLatest;
+        } catch (error) {
+            versionError = error;
+        }
 
-        if (!liveWebVersion.isLatest) {
-            const baileysVersion =
-                await fetchLatestBaileysVersion();
-
+        if (!isLatestVersion) {
+            const baileysVersion = await fetchLatestBaileysVersion();
             version = baileysVersion.version;
-
-            const versionError = liveWebVersion.error
-                ? ` Detalle: ${String(liveWebVersion.error)}.`
-                : '';
+            const detail = versionError ? ` Detalle: ${String(versionError)}.` : '';
 
             console.warn(
                 `${lila}[ WHATSAPP VERSION ] ` +
                 `No pude obtener la revisión web actual; ` +
                 `usaré la de Baileys (${version.join('.')}).` +
-                `${versionError}${reset}`
+                `${detail}${reset}`
             );
         } else {
             console.log(
