@@ -485,8 +485,9 @@ export async function startSubBot(
                     pendingBots.delete(phone);
                 }
 
-                clearTimer(connectionTimers, phone);
-
+                if (!isCode || state.creds.registered) {
+                    clearTimer(connectionTimers, phone);
+                }
                 if (isCode && !state.creds.registered) {
                     state.creds.me = undefined;
                     state.creds.pairingCode = undefined;
@@ -543,24 +544,26 @@ export async function startSubBot(
 
         await handler(sock);
 
-        const timeout = setTimeout(() => {
-            if (!ensureCurrent() || activeBots.has(phone)) return;
+        if (!connectionTimers.has(phone)) {
+            const timeout = setTimeout(() => {
+                if (!ensureCurrent() || activeBots.has(phone)) return;
 
-            if (canNotifyMain(mainSocket, mainChat)) {
-                mainSocket.sendMessage(
-                    mainChat,
-                    {
-                        text: '⌛ Se agotó el tiempo para vincular el sub-bot. Vuelve a ejecutar el comando.'
-                    },
-                    { quoted: mainMsg }
-                ).catch(() => {});
-            }
+                if (canNotifyMain(mainSocket, mainChat)) {
+                    mainSocket.sendMessage(
+                        mainChat,
+                        {
+                            text: '⌛ Se agotó el tiempo para vincular el sub-bot. Vuelve a ejecutar el comando.'
+                        },
+                        { quoted: mainMsg }
+                    ).catch(() => {});
+                }
 
-            stopSession(phone, token);
+                stopSession(phone, token);
 
-        }, 120000);
+            }, 120000);
 
-        connectionTimers.set(phone, timeout);
+            connectionTimers.set(phone, timeout);
+        }
     };
 
     try {
@@ -583,7 +586,19 @@ export async function restoreSubBots(
         const dir = path.join(subsDir, phone);
 
         if (!fs.statSync(dir).isDirectory()) continue;
-        if (!fs.existsSync(path.join(dir, 'creds.json'))) continue;
+        const credentialsFile = path.join(dir, 'creds.json');
+        if (!fs.existsSync(credentialsFile)) continue;
+        try {
+            const credentials = JSON.parse(fs.readFileSync(credentialsFile, 'utf8'));
+            if (credentials.registered !== true) {
+                fs.rmSync(dir, { recursive: true, force: true });
+                console.log(`[SUBBOT STALE SESSION] Se eliminó la sesión sin vincular: ${phone}`);
+                continue;
+            }
+        } catch (error) {
+            console.error(`[SUBBOT SESSION CHECK] No se pudieron validar las credenciales de ${phone}:`, error);
+            continue;
+        }
         if (activeBots.has(phone) || connecting.has(phone)) continue;
 
         try {
