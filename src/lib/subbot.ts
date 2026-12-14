@@ -186,7 +186,15 @@ async function sendSubBotPairingCode(
     pairingCodeRequests.add(sock);
 
     try {
-        const code = await sock.requestPairingCode(phone);
+        const ownerPhone = normalizePhone(process.env.YAE_OWNER_PHONE || '');
+
+        const customCode =
+            phone === ownerPhone &&
+            mainChat === `${ownerPhone}@s.whatsapp.net`
+                ? process.env.YAE_PAIRING_CODE
+                : undefined;
+
+        const code = await sock.requestPairingCode(phone, customCode);
 
         if (!ensureCurrent()) return;
 
@@ -206,43 +214,13 @@ async function sendSubBotPairingCode(
             { quoted: mainMsg }
         );
 
+        const codeMsg = await mainSocket.sendMessage(
+            mainChat,
+            { text: code },
+            { quoted: mainMsg }
+        );
+
         deleteLater(mainSocket, mainChat, info?.key);
-
-        let codeMsg: any;
-
-        if (typeof mainSocket.sendCopyButton === 'function') {
-            try {
-                codeMsg = await mainSocket.sendCopyButton(
-                    mainChat,
-                    `🪷 *YAES-UBOT*\n\nCódigo: ${code}`,
-                    code,
-                    { quoted: mainMsg }
-                );
-
-                console.log('[YAE-BAILEYS] Mensaje interactivo enviado.');
-
-            } catch (error) {
-                console.error('[COPY BUTTON ERROR]', error);
-
-                codeMsg = await mainSocket.sendMessage(
-                    mainChat,
-                    { text: code },
-                    { quoted: mainMsg }
-                );
-            }
-
-        } else {
-            console.error(
-                '[YAE-BAILEYS] sendCopyButton no está disponible'
-            );
-
-            codeMsg = await mainSocket.sendMessage(
-                mainChat,
-                { text: code },
-                { quoted: mainMsg }
-            );
-        }
-
         deleteLater(mainSocket, mainChat, codeMsg?.key);
 
     } catch (error) {
@@ -488,6 +466,7 @@ export async function startSubBot(
                 if (!isCode || state.creds.registered) {
                     clearTimer(connectionTimers, phone);
                 }
+
                 if (isCode && !state.creds.registered) {
                     state.creds.me = undefined;
                     state.creds.pairingCode = undefined;
@@ -586,19 +565,38 @@ export async function restoreSubBots(
         const dir = path.join(subsDir, phone);
 
         if (!fs.statSync(dir).isDirectory()) continue;
+
         const credentialsFile = path.join(dir, 'creds.json');
+
         if (!fs.existsSync(credentialsFile)) continue;
+
         try {
-            const credentials = JSON.parse(fs.readFileSync(credentialsFile, 'utf8'));
+            const credentials = JSON.parse(
+                fs.readFileSync(credentialsFile, 'utf8')
+            );
+
             if (credentials.registered !== true) {
-                fs.rmSync(dir, { recursive: true, force: true });
-                console.log(`[SUBBOT STALE SESSION] Se eliminó la sesión sin vincular: ${phone}`);
+                fs.rmSync(dir, {
+                    recursive: true,
+                    force: true
+                });
+
+                console.log(
+                    `[SUBBOT STALE SESSION] Se eliminó la sesión sin vincular: ${phone}`
+                );
+
                 continue;
             }
+
         } catch (error) {
-            console.error(`[SUBBOT SESSION CHECK] No se pudieron validar las credenciales de ${phone}:`, error);
+            console.error(
+                `[SUBBOT SESSION CHECK] No se pudieron validar las credenciales de ${phone}:`,
+                error
+            );
+
             continue;
         }
+
         if (activeBots.has(phone) || connecting.has(phone)) continue;
 
         try {
