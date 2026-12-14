@@ -21,7 +21,7 @@
     "@hapi/boom": "^10.0.1",
     "axios": "^1.7.9",
     "axios-cookiejar-support": "^6.0.5",
-    "baileys": "github:this-xys/baileys",
+    "baileys": "github:Abrahan987/Yae-Baileys",
     "chalk": "^5.4.1",
     "cheerio": "^1.0.0",
     "chess.js": "^1.4.0",
