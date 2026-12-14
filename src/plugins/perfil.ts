@@ -3,7 +3,7 @@ import path from 'path';
 import sharp from 'sharp';
 import axios from 'axios';
 import { displayUserName } from '../lib/display-name.ts';
-import { resolveTarget } from '../lib/simple.ts';
+import { createMentions, resolveTarget } from '../lib/simple.ts';
 import { db, getUser, updateUser, getWarnings } from '../lib/database.ts';
 import { getPartner, getMarriageDate, toJid } from '../lib/marry.ts';
 
@@ -101,6 +101,7 @@ async function createAvatar(
                 }])
                 .png()
                 .toBuffer();
+
         } catch {}
     }
 
@@ -518,19 +519,33 @@ export default async function (
             warns = getWarnings(chatId, target);
         }
 
+        const scope = createMentions(
+            chatId,
+            sock,
+            msg,
+            extra?.participants
+        );
+
+        const mentioned: string[] = [target];
+
         const partner = getPartner(target);
 
         let partnerName = 'Soltero/a';
+        let partnerTag = '*Soltero/a*';
         let days: number | null = null;
 
         if (partner) {
             const partnerJid = toJid(partner);
+
+            mentioned.push(partnerJid);
 
             partnerName = displayUserName(
                 partnerJid,
                 msg,
                 sock
             );
+
+            partnerTag = scope.tag(partnerJid);
 
             const since = getMarriageDate(target);
 
@@ -541,6 +556,8 @@ export default async function (
                 )
                 : 0;
         }
+
+        const mentions = scope.ids(mentioned);
 
         let pp: string | null = null;
 
@@ -578,10 +595,10 @@ export default async function (
         const title = '🍓͜ᩧ𑂳ᰍ  𝗬𝗔𝗘 • 𝗣𝗥𝗢𝗙𝗜𝗟𝗘';
 
         const caption =
-            `ꕤ Usuario: *${name}*\n` +
+            `ꕤ Usuario: ${scope.tag(target)}\n` +
             `ꕤ Dinero: *${money}*\n` +
             `ꕤ Ranking: *#${rank}/${total}*\n` +
-            `ꕤ Pareja: *${partnerName}*` +
+            `ꕤ Pareja: ${partnerTag}` +
             (days !== null
                 ? `\nꕤ Casados: *${days} día${days === 1 ? '' : 's'}*`
                 : '') +
@@ -624,6 +641,7 @@ export default async function (
                         title,
                         text: caption,
                         footer: 'Yae-Baileys • ABRAHAN-M',
+                        mentions,
                         buttons
                     },
                     { quoted: msg }
@@ -639,7 +657,8 @@ export default async function (
                     chatId,
                     {
                         image: media,
-                        caption: `${title}\n\n${caption}`
+                        caption: `${title}\n\n${caption}`,
+                        mentions
                     },
                     { quoted: msg }
                 );
@@ -649,7 +668,8 @@ export default async function (
         return await sock.sendMessage(
             chatId,
             {
-                text: `${title}\n\n${caption}`
+                text: `${title}\n\n${caption}`,
+                mentions
             },
             { quoted: msg }
         );
