@@ -1,7 +1,7 @@
 import { displayUserName } from '../lib/display-name.ts';
-import { createMentions } from '../lib/mentions.ts';
+import { createMentions } from '../lib/simple.ts';
 import { UserJid } from '#simple';
-import { findParticipant } from '../lib/participants.ts';
+import { findParticipant } from '../lib/simple.ts';
 
 export const command = ['userinfo', 'info', 'datos'];
 export const category = 'utils';

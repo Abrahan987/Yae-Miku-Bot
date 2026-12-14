@@ -2,23 +2,17 @@ import './config.ts';
 import type { WASocket } from 'baileys';
 import { serialize, UserJid, decodeJid, learnLid } from '#simple';
 import { rememberContacts, rememberGroupParticipants, rememberHistory, rememberLidMapping, rememberSender } from './src/lib/display-name.ts';
-import { createMentions, rememberMentionAddresses, setMentionRosterSource } from './src/lib/mentions.ts';
-import { getUser, getGroup, updateUser, incrementCommandCount, incrementMessageCount, getSetting, isGroupUserMuted, getGroupRestriction } from '#db';
+import { createMentions, rememberMentionAddresses, setMentionRosterSource } from './src/lib/simple.ts';
+import { getUser, getGroup, updateUser, incrementCommandCount, incrementMessageCount, getSetting, isGroupUserMuted, getGroupRestriction, getPrimary, isPrivateModeEnabled, isBotMuted } from '#db';
 import { commandMap, pluginData } from '#loader';
-import {
-    getPrimary,
-    findActivePrimarySocket,
-    handoffPrimaryIfInactive
-} from './src/lib/primary.ts';
+import { findActivePrimarySocket, handoffPrimaryIfInactive } from './src/lib/botcontext.ts';
 import { isAntilinkEnabled, containsLink, containsWhatsappLink } from './src/lib/antilink.ts';
 import { getWelcomeConfig, sendWelcome, type WelcomeKind } from './src/lib/welcome.ts';
 import { handleGachaAccept, touchUser } from './src/lib/gacha.ts';
 import { LRUCache } from 'lru-cache';
 import { isOwner as isOwnerPerm } from './src/lib/perms.ts';
 import { runWithBot, installBotIdentity, installMediaSendLimit, setMainSocket, trackBotConnection } from './src/lib/botcontext.ts';
-import { isPrivateModeEnabled } from './src/lib/private_mode.ts';
-import { isBotMuted } from './src/lib/bot_mute.ts';
-import { findParticipant, userKey } from './src/lib/participants.ts';
+import { findParticipant, userKey } from './src/lib/simple.ts';
 
 installBotIdentity();
 

@@ -1,5 +1,5 @@
 import { db } from './database.ts';
-import { resolveTarget as resolveParticipantTarget } from './participants.ts';
+import { resolveTarget as resolveParticipantTarget } from './simple.ts';
 
 db.exec(`
     CREATE TABLE IF NOT EXISTS marriages (

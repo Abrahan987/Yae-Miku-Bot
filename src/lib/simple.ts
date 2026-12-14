@@ -7,6 +7,7 @@ import {
     jidDecode,
     downloadContentFromMessage
 } from 'baileys';
+import { LRUCache } from 'lru-cache';
 
 const sessionDirs = (): string[] => {
     const dirs = [path.join(process.cwd(), 'sessions')];
@@ -588,4 +589,233 @@ export function serialize(
 
         return null;
     }
+}
+
+const num = (x: any): string =>
+    String(x || '').split('@')[0].split(':')[0].replace(/[^\d]/g, '');
+
+const stripParticipantPrefix = (number: string): string =>
+    number.startsWith('521') ? `52${number.slice(3)}` : number;
+
+const cleanParticipantJid = (value: any): string =>
+    typeof value === 'string' ? value.replace(/:\d+@/, '@').trim() : '';
+
+function participantJids(participant: any): string[] {
+    return [participant?.id, participant?.lid, participant?.phoneNumber]
+        .map(cleanParticipantJid)
+        .filter(Boolean);
+}
+
+export function participantIds(participant: any): string[] {
+    return [participant?.id, participant?.lid, participant?.phoneNumber]
+        .map(num)
+        .filter(Boolean)
+        .flatMap((number) => [number, stripParticipantPrefix(number)]);
+}
+
+export function findParticipant(participants: any[], ...jids: any[]): any {
+    const candidates = jids.map(cleanParticipantJid).filter(Boolean);
+    if (!candidates.length) return null;
+
+    const exact = participants.find((participant: any) =>
+        participantJids(participant).some((id) => candidates.includes(id))
+    );
+    if (exact) return exact;
+
+    const wanted = jids
+        .map((jid) => ({ jid: cleanParticipantJid(jid), number: num(jid) }))
+        .filter((entry) => entry.jid && entry.number);
+
+    return participants.find((participant: any) =>
+        wanted.some(({ jid, number }) => {
+            const sameServerIds = participantJids(participant).filter((id) =>
+                id.endsWith('@lid') === jid.endsWith('@lid')
+            );
+            const targetNumbers = [number, stripParticipantPrefix(number)];
+            return sameServerIds.some((id) =>
+                targetNumbers.includes(num(id)) ||
+                targetNumbers.includes(stripParticipantPrefix(num(id)))
+            );
+        })
+    ) || null;
+}
+
+export const isAdminP = (participant: any): boolean =>
+    participant?.admin === 'admin' || participant?.admin === 'superadmin';
+
+/** Returns the phone JID when known; otherwise preserves the participant's actual ID. */
+export function userKey(target: any, resolved?: string): string {
+    const phoneJid = [target?.phoneNumber, target?.id].find(
+        (value) => typeof value === 'string' && value.endsWith('@s.whatsapp.net')
+    );
+    if (phoneJid) return cleanParticipantJid(phoneJid);
+    return cleanParticipantJid(target?.id) || cleanParticipantJid(resolved);
+}
+
+/** Resolves the mentioned or quoted participant against group metadata, including LID aliases. */
+export async function resolveTarget(
+    sock: any,
+    msg: any,
+    chatId: string,
+    knownParticipants?: any[]
+) {
+    const mentionCandidates = [
+        ...(Array.isArray(msg.mentionedJidRaw) ? msg.mentionedJidRaw : []),
+        ...(Array.isArray(msg.mentionedJid) ? msg.mentionedJid : []),
+        ...(Array.isArray(msg.quoted?.mentionedJidRaw) ? msg.quoted.mentionedJidRaw : []),
+        ...(Array.isArray(msg.quoted?.mentionedJid) ? msg.quoted.mentionedJid : [])
+    ];
+    const quotedCandidates = [
+        msg.quoted?.senderRaw,
+        msg.quoted?.key?.participantRaw,
+        msg.quoted?.sender,
+        msg.quoted?.key?.participant
+    ];
+    const candidates = [...mentionCandidates, ...quotedCandidates]
+        .map(cleanParticipantJid)
+        .filter((jid, index, all) => jid && all.indexOf(jid) === index);
+    const raw = candidates[0] || '';
+    if (!raw) return { raw: '', resolved: '', target: null as any, participants: [] as any[], key: '' };
+
+    let resolved = raw;
+    try { resolved = UserJid(sock, chatId, raw) || raw; } catch {}
+
+    let participants = knownParticipants;
+    if ((!Array.isArray(participants) || participants.length === 0) && msg.isGroup) {
+        const metadata = await sock.groupMetadata(chatId);
+        participants = metadata?.participants || [];
+    }
+    if (!Array.isArray(participants)) participants = [];
+    rememberParticipants(participants);
+    let target = findParticipant(
+        participants,
+        ...candidates,
+        resolved,
+        msg.quoted?.key?.participant
+    );
+
+    if (!target && raw.endsWith('@lid')) {
+        const lidMapping = sock?.signalRepository?.lidMapping;
+        if (typeof lidMapping?.getPNForLID === 'function') {
+            try {
+                const phoneJid = await lidMapping.getPNForLID(raw);
+                if (phoneJid) {
+                    resolved = decodeJid(phoneJid) || phoneJid;
+                    learnLid(raw, resolved);
+                    target = findParticipant(participants, raw, resolved, ...candidates);
+                }
+            } catch (error) {
+                console.error('[LID TARGET RESOLUTION]:', error);
+            }
+        }
+    }
+
+    const key = userKey(target, target ? '' : resolved);
+    return { raw, resolved, target, participants, key };
+}
+
+type MentionMember = { id?: string; lid?: string; phoneNumber?: string };
+type RosterSource = (chatId: string) => MentionMember[] | undefined;
+const rosterSources = new WeakMap<object, RosterSource>();
+const indexedRosters = new WeakMap<MentionMember[], Map<string, string>>();
+const observedAddresses = new WeakMap<object, LRUCache<string, string>>();
+
+/** Reads the handler's group metadata cache, including for delayed game messages. */
+export function setMentionRosterSource(sock: object, source: RosterSource): void {
+    rosterSources.set(sock, source);
+}
+
+export function rememberMentionAddresses(sock: object, msg: any): void {
+    if (!msg?.isGroup || !msg.from?.endsWith('@g.us')) return;
+    const addresses = messageAddresses(msg);
+    if (!addresses.size) return;
+    let cache = observedAddresses.get(sock);
+    if (!cache) {
+        cache = new LRUCache({ max: 5000 });
+        observedAddresses.set(sock, cache);
+    }
+    for (const [alias, original] of addresses) {
+        if (alias === original) continue;
+        cache.set(`${msg.from}/${alias}`, original);
+        cache.set(`${msg.from}/${original}`, original);
+    }
+}
+
+function personId(value: unknown): string {
+    const id = decodeJid(value).replace(/@c\.us$/, '@s.whatsapp.net');
+    return /^\d+@(?:lid|s\.whatsapp\.net|hosted|hosted\.lid)$/.test(id) ? id : '';
+}
+
+function rosterIndex(members: MentionMember[]): Map<string, string> {
+    const cached = indexedRosters.get(members);
+    if (cached) return cached;
+    const index = new Map<string, string>();
+    for (const member of members) {
+        const id = personId(member?.id);
+        if (!id) continue;
+        for (const value of [member.lid, member.phoneNumber]) {
+            const alias = personId(value);
+            if (!alias) continue;
+            const previous = index.get(alias);
+            index.set(alias, previous === undefined || previous === id ? id : '');
+        }
+    }
+    for (const member of members) {
+        const id = personId(member?.id);
+        if (id) index.set(id, id);
+    }
+    indexedRosters.set(members, index);
+    return index;
+}
+
+function messageAddresses(msg: any): Map<string, string> {
+    const addresses = new Map<string, string>();
+    function add(raw: unknown, ...aliases: unknown[]) {
+        const id = personId(raw);
+        if (!id) return;
+        for (const value of [id, ...aliases]) {
+            const alias = personId(value);
+            if (alias) addresses.set(alias, id);
+        }
+    }
+    add(msg.key?.participant, msg.key?.participantAlt, msg.sender);
+    add(msg.quoted?.senderRaw || msg.quoted?.key?.participantRaw, msg.quoted?.sender);
+    msg.mentionedJidRaw?.forEach((raw: string, index: number) => add(raw, msg.mentionedJid?.[index]));
+    return addresses;
+}
+
+/** Keeps the inline @token and WhatsApp's mentionedJid aligned to the same participant. */
+export function createMentions(
+    chatId: string,
+    sock?: any,
+    msg?: any,
+    participants?: MentionMember[]
+) {
+    const inGroup = chatId?.endsWith('@g.us');
+    const roster = inGroup ? participants || (sock && rosterSources.get(sock)?.(chatId)) : undefined;
+    const members = roster ? rosterIndex(roster) : undefined;
+    const raw = inGroup && msg && (!msg.from || msg.from === chatId) ? messageAddresses(msg) : undefined;
+    const known = inGroup && sock ? observedAddresses.get(sock) : undefined;
+    function address(value: unknown): string {
+        const id = personId(value);
+        const original = raw?.get(id);
+        return members?.get(id) || (original && members?.get(original)) || original || known?.get(`${chatId}/${id}`) || id;
+    }
+    return {
+        tag(value: string): string {
+            const id = address(value);
+            return id ? `@${id.slice(0, id.indexOf('@'))}` : 'Usuario';
+        },
+        ids(values: readonly string[]): string[] {
+            return [...new Set(values.map(address).filter(Boolean))];
+        }
+    };
+}
+
+export function nativeTag(jid: string, chatId: string, sock?: any, msg?: any): string {
+    return createMentions(chatId, sock, msg).tag(jid);
+}
+
+export function nativeIds(jids: readonly string[], chatId: string, sock?: any, msg?: any): string[] {
+    return createMentions(chatId, sock, msg).ids(jids);
 }

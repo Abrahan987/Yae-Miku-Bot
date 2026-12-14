@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Chess } from 'chess.js';
-import { nativeIds, nativeTag } from '../lib/mentions.ts';
+import { nativeIds, nativeTag } from '../lib/simple.ts';
 import { sendInteractiveList } from '../lib/interactive.ts';
 import { db } from '../lib/database.ts';
 import { displayUserName } from '../lib/display-name.ts';

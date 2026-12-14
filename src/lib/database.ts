@@ -8,6 +8,7 @@ let settingSelect: StatementSync | undefined;
 let groupSelect: StatementSync | undefined;
 let groupInsert: StatementSync | undefined;
 let messageCountUpsert: StatementSync | undefined;
+let primarySelect: StatementSync | undefined;
 
 export async function loadDB() {
     db.exec(`
@@ -347,6 +348,53 @@ export function getGroup(jid: string) {
     }
 
     return group;
+}
+
+export function isBotMuted(sock: any, groupJid: string): boolean {
+    if (!sock?.subbotPhone) return Number(getGroup(groupJid).mute) === 1;
+    return getSetting(`bot_mute:subbot:${String(sock.subbotPhone).replace(/\D/g, '')}:${groupJid}`) === '1';
+}
+
+export function setBotMuted(sock: any, groupJid: string, muted: boolean): void {
+    if (!sock?.subbotPhone) {
+        db.prepare('UPDATE groups SET mute = ? WHERE jid = ?').run(muted ? 1 : 0, groupJid);
+        return;
+    }
+    setSetting(
+        `bot_mute:subbot:${String(sock.subbotPhone).replace(/\D/g, '')}:${groupJid}`,
+        muted ? '1' : '0'
+    );
+}
+
+function privateModeSettingKey(sock: any): string {
+    const phone = sock?.subbotPhone;
+    return phone ? `private_mode:subbot:${phone}` : 'private_mode:main';
+}
+
+export function isPrivateModeEnabled(sock: any): boolean {
+    return getSetting(privateModeSettingKey(sock)) === '1';
+}
+
+export function setPrivateMode(sock: any, enabled: boolean): void {
+    setSetting(privateModeSettingKey(sock), enabled ? '1' : '0');
+}
+
+export function getPrimary(groupJid: string): string {
+    const row = (primarySelect ??= db.prepare('SELECT botNumber FROM group_primary WHERE groupJid = ?'))
+        .get(groupJid) as any;
+    return row?.botNumber || '';
+}
+
+export function setPrimary(groupJid: string, botNumber: string): void {
+    db.prepare(`
+        INSERT INTO group_primary (groupJid, botNumber)
+        VALUES (?, ?)
+        ON CONFLICT(groupJid) DO UPDATE SET botNumber = excluded.botNumber
+    `).run(groupJid, botNumber);
+}
+
+export function clearPrimary(groupJid: string): void {
+    db.prepare('DELETE FROM group_primary WHERE groupJid = ?').run(groupJid);
 }
 
 export function incrementCommandCount() {

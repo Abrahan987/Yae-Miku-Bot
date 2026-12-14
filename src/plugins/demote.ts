@@ -1,5 +1,5 @@
-import { createMentions } from '../lib/mentions.ts';
-import { resolveTarget, isAdminP } from '../lib/participants.ts';
+import { createMentions } from '../lib/simple.ts';
+import { resolveTarget, isAdminP } from '../lib/simple.ts';
 
 export const command = ['demote', 'degradar'];
 export const category = 'admin';

@@ -1,4 +1,4 @@
-import { createMentions } from '../lib/mentions.ts';
+import { createMentions } from '../lib/simple.ts';
 import { getActiveBots } from '../lib/subbot.ts';
 import { deco, isOwner, warn } from '../lib/perms.ts';
 

@@ -1,5 +1,5 @@
 import { setGroupUserMuted } from '../lib/database.ts';
-import { findParticipant, isAdminP, resolveTarget } from '../lib/participants.ts';
+import { findParticipant, isAdminP, resolveTarget } from '../lib/simple.ts';
 import { deco } from '../lib/perms.ts';
 
 export const command = ['mute', 'unmute'];

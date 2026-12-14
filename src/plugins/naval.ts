@@ -1,4 +1,4 @@
-import { nativeIds, nativeTag } from '../lib/mentions.ts';
+import { nativeIds, nativeTag } from '../lib/simple.ts';
 
 import {
     proto,

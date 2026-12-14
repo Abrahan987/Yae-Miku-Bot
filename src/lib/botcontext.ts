@@ -2,6 +2,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
 import PQueue from 'p-queue';
+import { makeLibSignalRepository } from 'baileys/lib/Signal/libsignal.js';
+import { getPrimary, setPrimary } from './database.ts';
 import { getSubBotName } from './subbot_config.ts';
 
 const storage = new AsyncLocalStorage<any>();
@@ -87,6 +89,37 @@ export function getActiveBotSocket(botNumber: string): any | undefined {
     return getActiveBotSockets().find((sock) =>
         [sock?.user?.id, sock?.user?.lid, sock?.subbotPhone].some((id) => normalize(id) === target)
     );
+}
+
+export function makeBaileysSignalRepository(
+    auth: any,
+    logger: any,
+    pnToLidFunc: any,
+    getUSyncDevices: any
+): any {
+    return makeLibSignalRepository(auth, logger, pnToLidFunc, getUSyncDevices, {
+        engine: 'js'
+    });
+}
+
+export function findActivePrimarySocket(botNumber: string): any | undefined {
+    return getActiveBotSocket(botNumber);
+}
+
+export function handoffPrimaryIfInactive(groupJid: string, nextBot: any): string {
+    const currentPrimary = getPrimary(groupJid);
+    if (!currentPrimary) return '';
+
+    if (getActiveBotSocket(currentPrimary)) return '';
+
+    let nextNumber = String(nextBot?.user?.id || nextBot?.subbotPhone || '')
+        .split('@')[0].split(':')[0].replace(/\D/g, '');
+    if (nextNumber.startsWith('521')) nextNumber = `52${nextNumber.slice(3)}`;
+    if (!nextNumber || !getActiveBotSockets().includes(nextBot)) return '';
+
+    setPrimary(groupJid, nextNumber);
+    console.log(`[PRIMARY HANDOFF] ${groupJid}: ${currentPrimary} -> ${nextNumber}`);
+    return nextNumber;
 }
 
 export function runWithBot<T>(sock: any, fn: () => T): T {

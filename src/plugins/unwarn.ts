@@ -1,6 +1,6 @@
-import { createMentions } from '../lib/mentions.ts';
+import { createMentions } from '../lib/simple.ts';
 import { removeWarning } from '../lib/database.ts';
-import { resolveTarget } from '../lib/participants.ts';
+import { resolveTarget } from '../lib/simple.ts';
 
 export const command = ['unwarn', 'quitarwarn', 'desadvertir'];
 export const category = 'admin';

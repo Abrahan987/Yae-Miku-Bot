@@ -16,7 +16,7 @@ import fs from 'fs';
 import readline from 'readline';
 import qrcode from 'qrcode';
 import { configureTemporaryStorage } from './src/lib/botcontext.ts';
-import { makeBaileysSignalRepository } from './src/lib/baileys_signal.ts';
+import { makeBaileysSignalRepository } from './src/lib/botcontext.ts';
 import { loadDB } from '#db';
 import { loadPlugins, watchPlugins } from '#loader';
 import { handler } from '#handler';

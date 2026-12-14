@@ -1,6 +1,6 @@
-import { createMentions } from '../lib/mentions.ts';
+import { createMentions } from '../lib/simple.ts';
 import { getPartner, marry, divorce, toNum, toJid } from '../lib/marry.ts';
-import { resolveTarget } from '../lib/participants.ts';
+import { resolveTarget } from '../lib/simple.ts';
 
 export const command = ['marry', 'casarse', 'divorce', 'divorciarse'];
 export const category = 'economia';

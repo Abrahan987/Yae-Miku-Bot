@@ -1,8 +1,8 @@
 import { displayUserName } from '../lib/display-name.ts';
-import { createMentions } from '../lib/mentions.ts';
+import { createMentions } from '../lib/simple.ts';
 import { db, getUser, updateUser, getWarnings } from '../lib/database.ts';
 import { getPartner, getMarriageDate, toJid } from '../lib/marry.ts';
-import { resolveTarget } from '../lib/participants.ts';
+import { resolveTarget } from '../lib/simple.ts';
 
 export const command = ['perfil', 'profile',];
 export const category = 'economia';

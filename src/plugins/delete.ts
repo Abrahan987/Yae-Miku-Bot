@@ -1,4 +1,4 @@
-import { findParticipant, isAdminP } from '../lib/participants.ts';
+import { findParticipant, isAdminP } from '../lib/simple.ts';
 import { deco } from '../lib/perms.ts';
 
 export const command = ['delete', 'del'];

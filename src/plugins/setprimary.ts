@@ -1,7 +1,7 @@
-import { createMentions } from '../lib/mentions.ts';
+import { createMentions } from '../lib/simple.ts';
 import { getActiveBots } from '../lib/subbot.ts';
-import { getPrimary, setPrimary, clearPrimary } from '../lib/primary.ts';
-import { resolveTarget } from '../lib/participants.ts';
+import { getPrimary, setPrimary, clearPrimary } from '../lib/database.ts';
+import { resolveTarget } from '../lib/simple.ts';
 
 export const command = ['setprimary'];
 export const category = 'admin';

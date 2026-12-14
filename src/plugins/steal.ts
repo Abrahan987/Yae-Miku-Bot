@@ -1,6 +1,6 @@
-import { createMentions } from '../lib/mentions.ts';
+import { createMentions } from '../lib/simple.ts';
 import { getUser, updateUser, getCooldown, setCooldown } from '../lib/database.ts';
-import { resolveTarget } from '../lib/participants.ts';
+import { resolveTarget } from '../lib/simple.ts';
 
 export const command = ['steal', 'robar', 'rob'];
 export const category = 'economia';

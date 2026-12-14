@@ -1,4 +1,4 @@
-import { authorizeOwnerCommand } from '../lib/owner_command.ts';
+import { authorizeOwnerCommand } from '../lib/perms.ts';
 import { deco } from '../lib/perms.ts';
 import { getMainSocket } from '../lib/botcontext.ts';
 

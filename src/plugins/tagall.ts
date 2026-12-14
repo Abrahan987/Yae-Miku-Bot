@@ -1,4 +1,4 @@
-import { createMentions } from '../lib/mentions.ts';
+import { createMentions } from '../lib/simple.ts';
 export const command = ['tagall', 'todos', 'invocar'];
 export const category = 'admin';
 export const description = 'Menciona a todos los miembros del grupo.';

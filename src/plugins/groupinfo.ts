@@ -1,4 +1,4 @@
-import { createMentions } from '../lib/mentions.ts';
+import { createMentions } from '../lib/simple.ts';
 
 export const command = ['groupinfo', 'gp', 'infogrupo'];
 export const category = 'admin';

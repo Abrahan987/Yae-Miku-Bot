@@ -1,6 +1,6 @@
 import { displayUserName, knownUserAddresses } from '../lib/display-name.ts';
 import { getUserBalance, db, getCooldown } from '../lib/database.ts';
-import { findParticipant, resolveTarget } from '../lib/participants.ts';
+import { findParticipant, resolveTarget } from '../lib/simple.ts';
 import { decodeJid } from '#simple';
 import { displayUsername, USyncQuery, USyncUser, validateUsername } from 'baileys';
 import { LRUCache } from 'lru-cache';

@@ -1,5 +1,5 @@
 import { exec } from 'node:child_process';
-import { authorizeOwnerCommand, commandInput, replyOwnerOutput } from '../lib/owner_command.ts';
+import { authorizeOwnerCommand, commandInput, replyOwnerOutput } from '../lib/perms.ts';
 
 export const command = ['r'];
 export const category = 'owner';

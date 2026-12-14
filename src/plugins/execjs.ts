@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { formatWithOptions } from 'node:util';
-import { authorizeOwnerCommand, commandInput, replyOwnerOutput } from '../lib/owner_command.ts';
+import { authorizeOwnerCommand, commandInput, replyOwnerOutput } from '../lib/perms.ts';
 
 export const command = ['ex', 'e'];
 export const category = 'owner';

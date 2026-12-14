@@ -1,5 +1,5 @@
 import { decodeJid, UserJid } from '#simple';
-import { createMentions } from '../lib/mentions.ts';
+import { createMentions } from '../lib/simple.ts';
 
 export const command = ['say', 'decir'];
 export const category = 'utils';

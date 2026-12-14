@@ -1,6 +1,6 @@
 import { withGacha, findInHarem, putSale } from '../lib/gacha.ts';
-import { deco, warn } from '../lib/perms.ts';
-import { isMainPrivateModeOwner, setPrivateMode } from '../lib/private_mode.ts';
+import { deco, isMainPrivateModeOwner, warn } from '../lib/perms.ts';
+import { setPrivateMode } from '../lib/database.ts';
 
 export const command = ['sell', 'vender'];
 export const category = 'gacha';

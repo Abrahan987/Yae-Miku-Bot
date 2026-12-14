@@ -1,5 +1,5 @@
-import { isBotMuted, setBotMuted } from '../lib/bot_mute.ts';
-import { isSubbotPrivateModeOwner } from '../lib/private_mode.ts';
+import { isBotMuted, setBotMuted } from '../lib/database.ts';
+import { isSubbotPrivateModeOwner } from '../lib/perms.ts';
 import { deco } from '../lib/perms.ts';
 
 export const command = ['bot'];

@@ -1,4 +1,4 @@
-import { createMentions } from '../lib/mentions.ts';
+import { createMentions } from '../lib/simple.ts';
 import { db } from '../lib/database.ts';
 
 export const command = ['topinactive', 'topinactivos'];

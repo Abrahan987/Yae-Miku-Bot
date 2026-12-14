@@ -1,5 +1,5 @@
-import { createMentions } from '../lib/mentions.ts';
-import { resolveTarget, isAdminP } from '../lib/participants.ts';
+import { createMentions } from '../lib/simple.ts';
+import { resolveTarget, isAdminP } from '../lib/simple.ts';
 import { decodeJid, UserJid, rememberParticipants } from '#simple';
 import { isOwner, warn } from '../lib/perms.ts';
 

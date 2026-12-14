@@ -1,4 +1,4 @@
-import { clearPrimary, getPrimary } from '../lib/primary.ts';
+import { clearPrimary, getPrimary } from '../lib/database.ts';
 
 export const command = ['resetprimary', 'clearprimary', 'fixprimary'];
 export const category = 'admin';

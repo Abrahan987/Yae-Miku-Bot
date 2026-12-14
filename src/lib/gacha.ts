@@ -1,11 +1,11 @@
-import { createMentions } from './mentions.ts';
+import { createMentions } from './simple.ts';
 import { displayUserName } from './display-name.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, getUser, updateUser, getCooldown, setCooldown, getGroup } from './database.ts';
-import { resolveTarget as resolveGroupTarget } from './participants.ts';
-import { isBotMuted } from './bot_mute.ts';
+import { resolveTarget as resolveGroupTarget } from './simple.ts';
+import { isBotMuted } from './database.ts';
 
 db.exec(`
     CREATE TABLE IF NOT EXISTS gacha_settings (

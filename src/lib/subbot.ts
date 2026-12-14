@@ -12,7 +12,7 @@ import makeWASocket, {
 import qrcode from 'qrcode';
 import { handler } from '#handler';
 import { commandMap } from '#loader';
-import { makeBaileysSignalRepository } from './baileys_signal.ts';
+import { makeBaileysSignalRepository } from './botcontext.ts';
 import { initializeSubBotConfig } from './subbot_config.ts';
 
 const subsDir = path.join(process.cwd(), 'subs');

@@ -1,6 +1,6 @@
-import { createMentions } from '../lib/mentions.ts';
+import { createMentions } from '../lib/simple.ts';
 import { addWarning } from '../lib/database.ts';
-import { resolveTarget, isAdminP } from '../lib/participants.ts';
+import { resolveTarget, isAdminP } from '../lib/simple.ts';
 
 export const command = ['warn', 'advertir', 'aviso'];
 export const category = 'admin';

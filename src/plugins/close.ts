@@ -1,4 +1,4 @@
-import { createMentions } from '../lib/mentions.ts';
+import { createMentions } from '../lib/simple.ts';
 
 export const command = ['close', 'cerrar'];
 export const category = 'admin';

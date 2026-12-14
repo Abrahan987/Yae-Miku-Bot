@@ -1,4 +1,4 @@
-import { createMentions } from '../lib/mentions.ts';
+import { createMentions } from '../lib/simple.ts';
 import axios from 'axios';
 
 const API_KEY = 'proyectsV2';

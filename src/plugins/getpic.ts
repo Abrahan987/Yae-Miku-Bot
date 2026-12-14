@@ -1,5 +1,5 @@
-import { createMentions } from '../lib/mentions.ts';
-import { resolveTarget } from '../lib/participants.ts';
+import { createMentions } from '../lib/simple.ts';
+import { resolveTarget } from '../lib/simple.ts';
 
 export const command = ['pfp', 'getpic'];
 export const category = 'utils';
