@@ -36,6 +36,7 @@ const sessionTokens = new Map<string, symbol>();
 const pendingBots = new Map<string, any>();
 const connectionTimers = new Map<string, NodeJS.Timeout>();
 const pairingCodeRequests = new WeakSet<object>();
+
 let subBotVersionPromise: Promise<number[]> | undefined;
 
 function canNotifyMain(mainSocket: any, mainChat: string): boolean {
@@ -57,9 +58,14 @@ function getPairingChat(mainChat: string, mainMsg: any): string {
     ].find(isPrivate) || '';
 }
 
-function clearTimer(timers: Map<string, NodeJS.Timeout>, phone: string): void {
+function clearTimer(
+    timers: Map<string, NodeJS.Timeout>,
+    phone: string
+): void {
     const timer = timers.get(phone);
+
     if (!timer) return;
+
     clearTimeout(timer);
     timers.delete(phone);
 }
@@ -88,11 +94,14 @@ function stopSession(phone: string, token?: symbol): void {
 
 export function normalizePhone(input: string): string {
     let s = String(input).replace(/\D/g, '');
+
     if (!s) return '';
+
     if (s.startsWith('0')) s = s.replace(/^0+/, '');
     if (s.length === 10 && s.startsWith('3')) s = '57' + s;
     if (s.startsWith('52') && !s.startsWith('521') && s.length >= 12) s = '521' + s.slice(2);
     if (s.startsWith('54') && !s.startsWith('549') && s.length >= 11) s = '549' + s.slice(2);
+
     return s;
 }
 
@@ -100,7 +109,10 @@ function cleanJid(jid: string = ''): string {
     return jid.replace(/:\d+/, '').split('@')[0];
 }
 
-async function followMainChannel(sock: any, phone: string): Promise<void> {
+async function followMainChannel(
+    sock: any,
+    phone: string
+): Promise<void> {
     const channelJid = String((global as any).rcanal || '').trim();
 
     if (!channelJid) return;
@@ -117,9 +129,16 @@ async function followMainChannel(sock: any, phone: string): Promise<void> {
 
     try {
         await sock.newsletterFollow(channelJid);
-        console.log(`[SUBBOT ${phone}] Siguiendo el canal ${channelJid}`);
+
+        console.log(
+            `[SUBBOT ${phone}] Siguiendo el canal ${channelJid}`
+        );
+
     } catch (error) {
-        console.error(`[SUBBOT ${phone} CHANNEL FOLLOW ERROR]`, error);
+        console.error(
+            `[SUBBOT ${phone} CHANNEL FOLLOW ERROR]`,
+            error
+        );
     }
 }
 
@@ -130,8 +149,11 @@ async function getVersion(): Promise<number[]> {
 
             try {
                 const liveVersion = await fetchLatestWaWebVersion();
+
                 if (liveVersion.isLatest) return liveVersion.version;
+
                 versionError = liveVersion.error;
+
             } catch (error) {
                 versionError = error;
             }
@@ -192,12 +214,15 @@ async function sendSubBotPairingCode(
             try {
                 codeMsg = await mainSocket.sendCopyButton(
                     mainChat,
-                    code,
+                    `🪷 *YAES-UBOT*\n\nCódigo: ${code}`,
                     code,
                     { quoted: mainMsg }
                 );
+
+                console.log('[YAE-BAILEYS] Mensaje interactivo enviado.');
+
             } catch (error) {
-                console.error('[SUBBOT COPY BUTTON ERROR]', error);
+                console.error('[COPY BUTTON ERROR]', error);
 
                 codeMsg = await mainSocket.sendMessage(
                     mainChat,
@@ -205,7 +230,12 @@ async function sendSubBotPairingCode(
                     { quoted: mainMsg }
                 );
             }
+
         } else {
+            console.error(
+                '[YAE-BAILEYS] sendCopyButton no está disponible'
+            );
+
             codeMsg = await mainSocket.sendMessage(
                 mainChat,
                 { text: code },
@@ -234,7 +264,12 @@ async function sendSubBotPairingCode(
     }
 }
 
-function deleteLater(sock: any, chat: string, key: any, ms = 60000) {
+function deleteLater(
+    sock: any,
+    chat: string,
+    key: any,
+    ms = 60000
+) {
     if (!key) return;
 
     setTimeout(() => {
@@ -242,7 +277,9 @@ function deleteLater(sock: any, chat: string, key: any, ms = 60000) {
     }, ms);
 }
 
-export async function startSubBot(config: SubBotConfig): Promise<void> {
+export async function startSubBot(
+    config: SubBotConfig
+): Promise<void> {
     const { isCode, mainSocket, mainChat, mainMsg } = config;
     const phone = normalizePhone(config.phone);
 
@@ -262,7 +299,9 @@ export async function startSubBot(config: SubBotConfig): Promise<void> {
     }
 
     if (activeBots.has(phone) || connecting.has(phone)) {
-        throw new Error('Ya tienes un sub-bot activo o en proceso de vinculación.');
+        throw new Error(
+            'Ya tienes un sub-bot activo o en proceso de vinculación.'
+        );
     }
 
     const token = Symbol(phone);
@@ -296,7 +335,9 @@ export async function startSubBot(config: SubBotConfig): Promise<void> {
     const connect = async (): Promise<void> => {
         if (!ensureCurrent()) return;
 
-        const { state, saveCreds } = await useMultiFileAuthState(sessionPath);
+        const { state, saveCreds } =
+            await useMultiFileAuthState(sessionPath);
+
         const version = await getVersion();
 
         if (!ensureCurrent()) return;
@@ -309,7 +350,10 @@ export async function startSubBot(config: SubBotConfig): Promise<void> {
             printQRInTerminal: false,
             auth: {
                 creds: state.creds,
-                keys: makeCacheableSignalKeyStore(state.keys, logger)
+                keys: makeCacheableSignalKeyStore(
+                    state.keys,
+                    logger
+                )
             },
             markOnlineOnConnect: false,
             syncFullHistory: false,
@@ -330,7 +374,13 @@ export async function startSubBot(config: SubBotConfig): Promise<void> {
         sock.ev.on('creds.update', saveCreds);
 
         sock.ev.on('connection.update', async (update: any) => {
-            if (!ensureCurrent() || (pendingBots.get(phone) !== sock && activeBots.get(phone) !== sock)) return;
+            if (
+                !ensureCurrent() ||
+                (
+                    pendingBots.get(phone) !== sock &&
+                    activeBots.get(phone) !== sock
+                )
+            ) return;
 
             const { connection, lastDisconnect, qr } = update;
 
@@ -347,7 +397,10 @@ export async function startSubBot(config: SubBotConfig): Promise<void> {
             } else if (qr && !isCode) {
                 if (canNotifyMain(mainSocket, pairingChat)) {
                     try {
-                        const buffer = await qrcode.toBuffer(qr, { scale: 8 });
+                        const buffer = await qrcode.toBuffer(
+                            qr,
+                            { scale: 8 }
+                        );
 
                         const qrMsg = await mainSocket.sendMessage(
                             pairingChat,
@@ -387,7 +440,9 @@ export async function startSubBot(config: SubBotConfig): Promise<void> {
 
                 activeBots.set(phone, sock);
 
-                console.log(`[SUB-BOT] Conectado: ${cleanJid(sock.user?.id)}`);
+                console.log(
+                    `[SUB-BOT] Conectado: ${cleanJid(sock.user?.id)}`
+                );
 
                 void followMainChannel(sock, phone);
 
@@ -401,7 +456,7 @@ export async function startSubBot(config: SubBotConfig): Promise<void> {
                     initializeSubBotConfig(phone, ownerJid);
 
                 } catch (error) {
-                    console.error(`[SUBBOT CONFIG ERROR]`, error);
+                    console.error('[SUBBOT CONFIG ERROR]', error);
                 }
 
                 if (canNotifyMain(mainSocket, mainChat)) {
@@ -419,10 +474,16 @@ export async function startSubBot(config: SubBotConfig): Promise<void> {
             }
 
             if (connection === 'close') {
-                const code = (lastDisconnect?.error as any)?.output?.statusCode;
+                const code =
+                    (lastDisconnect?.error as any)?.output?.statusCode;
 
-                if (activeBots.get(phone) === sock) activeBots.delete(phone);
-                if (pendingBots.get(phone) === sock) pendingBots.delete(phone);
+                if (activeBots.get(phone) === sock) {
+                    activeBots.delete(phone);
+                }
+
+                if (pendingBots.get(phone) === sock) {
+                    pendingBots.delete(phone);
+                }
 
                 clearTimer(connectionTimers, phone);
 
@@ -432,8 +493,12 @@ export async function startSubBot(config: SubBotConfig): Promise<void> {
 
                     try {
                         await saveCreds();
+
                     } catch (error) {
-                        console.error(`[SUBBOT ${phone} AUTH CLEANUP]`, error);
+                        console.error(
+                            `[SUBBOT ${phone} AUTH CLEANUP]`,
+                            error
+                        );
                     }
                 }
 
@@ -509,7 +574,9 @@ export async function startSubBot(config: SubBotConfig): Promise<void> {
     }
 }
 
-export async function restoreSubBots(mainSocket: any): Promise<void> {
+export async function restoreSubBots(
+    mainSocket: any
+): Promise<void> {
     if (!fs.existsSync(subsDir)) return;
 
     for (const phone of fs.readdirSync(subsDir)) {
