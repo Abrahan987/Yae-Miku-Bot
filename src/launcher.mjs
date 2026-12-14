@@ -1,6 +1,9 @@
 import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
+process.env.npm_config_allow_git = 'root';
+process.env.npm_config_allow_remote = 'root';
+
 const entry = fileURLToPath(new URL('../index.ts', import.meta.url));
 let child;
 let restart = false;

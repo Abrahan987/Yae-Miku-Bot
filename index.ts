@@ -22,6 +22,9 @@ import { loadPlugins, watchPlugins } from '#loader';
 import { handler } from '#handler';
 import { restoreSubBots } from './src/lib/subbot.ts';
 
+process.env.npm_config_allow_git = 'root';
+process.env.npm_config_allow_remote = 'root';
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
