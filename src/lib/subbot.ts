@@ -186,15 +186,7 @@ async function sendSubBotPairingCode(
     pairingCodeRequests.add(sock);
 
     try {
-        const ownerPhone = normalizePhone(process.env.YAE_OWNER_PHONE || '');
-
-        const customCode =
-            phone === ownerPhone &&
-            mainChat === `${ownerPhone}@s.whatsapp.net`
-                ? process.env.YAE_PAIRING_CODE
-                : undefined;
-
-        const code = await sock.requestPairingCode(phone, customCode);
+        const code = await sock.requestPairingCode(phone, 'YAES-UBOT');
 
         if (!ensureCurrent()) return;
 
