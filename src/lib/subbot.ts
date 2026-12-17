@@ -255,8 +255,13 @@ export async function startSubBot(
 
     if (!phone) throw new Error('No se pudo obtener tu número.');
 
-    const pairingChat = getPairingChat(mainChat, mainMsg);
-    const pairingQuote = pairingChat === mainChat ? mainMsg : undefined;
+    const pairingChat = isCode
+        ? mainChat
+        : getPairingChat(mainChat, mainMsg);
+
+    const pairingQuote = pairingChat === mainChat
+        ? mainMsg
+        : undefined;
 
     if (mainChat && !pairingChat) {
         throw new Error('No se pudo identificar el chat del solicitante.');
