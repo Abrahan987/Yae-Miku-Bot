@@ -230,8 +230,6 @@ async function loadPluginSnapshot(dir: string): Promise<void> {
             files.map(readPlugin)
         );
 
-        let failed = false;
-
         const nextLoaded = new Map<string, PluginEntry>();
 
         results.forEach((result, i) => {
@@ -239,23 +237,17 @@ async function loadPluginSnapshot(dir: string): Promise<void> {
                 nextLoaded.set(files[i], result.value);
 
             } else {
-                failed = true;
+                const previous = loaded.get(files[i]);
+                if (previous) nextLoaded.set(files[i], previous);
 
                 console.error(
                     '\x1b[38;2;255;182;218m[ PLUGIN ] Error:\x1b[0m',
                     files[i],
+                    previous ? 'Se conserva su versión anterior.' : 'Se omite este plugin.',
                     result.reason
                 );
             }
         });
-
-        if (failed) {
-            console.error(
-                '\x1b[38;2;255;182;218m[ PLUGIN ] Se conserva la última carga válida.\x1b[0m'
-            );
-
-            return;
-        }
 
         const nextCommands = new Map<string, Function>();
         const nextMenu = new Map<string, PluginData>();

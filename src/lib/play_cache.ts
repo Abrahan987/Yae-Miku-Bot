@@ -18,10 +18,16 @@ export class PlayAudioCache {
     private totalBytes = 0;
     private mutation = Promise.resolve();
 
+    private readonly directory: string;
+    private readonly maxBytes: number;
+
     constructor(
-        private readonly directory = join(tmpdir(), 'yae-play-cache'),
-        private readonly maxBytes = 60 * 1024 * 1024
-    ) {}
+        directory = join(tmpdir(), 'yae-play-cache'),
+        maxBytes = 60 * 1024 * 1024
+    ) {
+        this.directory = directory;
+        this.maxBytes = maxBytes;
+    }
 
     async acquire(key: string): Promise<CachedAudio | undefined> {
         const entry = this.entries.get(key);

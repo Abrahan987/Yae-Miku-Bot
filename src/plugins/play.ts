@@ -17,6 +17,8 @@ export const description = 'Busca y descarga canciones de YouTube.'
 const API = 'https://stellarwa.xyz/youtube'
 const Y2META_API = 'https://cnv.cx/v2'
 const FRAME_ORIGIN = 'https://frame.y2meta-uk.com'
+const MAX_AUDIO_BYTES = 128 * 1024 * 1024
+const TRANSFER_TIMEOUT = 3 * 60 * 1000
 const processing = new Set<string>()
 const pendingDownloads = new Map<string, { promise: Promise<CachedAudio>; waiters: number }>()
 
@@ -66,7 +68,9 @@ async function searchVideo(query: string) {
         throw new Error(data?.error || 'Respuesta de búsqueda inválida')
     }
 
-    return data.result
+    return data.result.filter((item: any) =>
+        typeof item?.url === 'string' && getVideoId(item.url)
+    )
 }
 
 async function saveAudioStream(
@@ -75,17 +79,23 @@ async function saveAudioStream(
     source: string,
     mimetype?: string,
     extension?: string,
-    expectedLength = 0
+    expectedLength = 0,
+    signal = AbortSignal.timeout(TRANSFER_TIMEOUT)
 ) {
+    if (expectedLength > MAX_AUDIO_BYTES) {
+        if ('destroy' in stream && typeof stream.destroy === 'function') stream.destroy()
+        throw new Error('El audio supera los 128 MB')
+    }
     let size = 0
     const meter = new Transform({
         transform(chunk, encoding, callback) {
             size += chunk.length
+            if (size > MAX_AUDIO_BYTES) return callback(new Error('El audio supera los 128 MB'))
             callback(null, chunk)
         }
     })
 
-    await pipeline(stream, meter, createWriteStream(file))
+    await pipeline(stream, meter, createWriteStream(file), { signal })
     if (size < 1024) throw new Error(`${source} entregó un archivo vacío o inválido`)
     if (expectedLength && size !== expectedLength) throw new Error('Descarga incompleta')
 
@@ -182,11 +192,10 @@ async function downloadFromStellar(url: string, file: string) {
         },
         headers,
         responseType: 'stream',
-        timeout: 0,
-        signal: AbortSignal.timeout(12 * 60 * 60 * 1000),
+        timeout: 30000,
+        signal: AbortSignal.timeout(TRANSFER_TIMEOUT),
         maxRedirects: 5,
-        maxContentLength: Infinity,
-        maxBodyLength: Infinity,
+        maxContentLength: MAX_AUDIO_BYTES,
         validateStatus: () => true
     })
 
@@ -195,9 +204,11 @@ async function downloadFromStellar(url: string, file: string) {
 
 async function downloadFromYouTube(videoId: string, file: string) {
     const url = `https://www.youtube.com/watch?v=${videoId}`
+    const signal = AbortSignal.timeout(TRANSFER_TIMEOUT)
     const info = await ytdl.getInfo(url, {
         lang: 'es',
         requestOptions: {
+            signal: AbortSignal.timeout(20000),
             headers: {
                 'User-Agent': headers['User-Agent']
             }
@@ -214,7 +225,7 @@ async function downloadFromYouTube(videoId: string, file: string) {
     const extension = format.container === 'mp4' ? 'm4a' : format.container
     const stream = ytdl.downloadFromInfo(info, {
         format,
-        highWaterMark: 32 * 1024 * 1024,
+        highWaterMark: 1024 * 1024,
         dlChunkSize: 10 * 1024 * 1024
     })
 
@@ -223,7 +234,9 @@ async function downloadFromYouTube(videoId: string, file: string) {
         file,
         'Scraper YouTube',
         mime || undefined,
-        extension
+        extension,
+        Number(format.contentLength) || 0,
+        signal
     )
 }
 
@@ -293,11 +306,10 @@ async function downloadY2metaAudio(videoId: string, file: string) {
     const response = await axios.get(url, {
         headers: y2metaHeaders,
         responseType: 'stream',
-        timeout: 0,
-        signal: AbortSignal.timeout(12 * 60 * 60 * 1000),
+        timeout: 30000,
+        signal: AbortSignal.timeout(TRANSFER_TIMEOUT),
         maxRedirects: 10,
-        maxContentLength: Infinity,
-        maxBodyLength: Infinity,
+        maxContentLength: MAX_AUDIO_BYTES,
         validateStatus: () => true
     })
 
@@ -511,8 +523,6 @@ export default async function (
             `𝙳𝙴𝚂𝙲𝙰𝚁𝙶𝙰𝙽𝙳𝙾 𝙰𝚄𝙳𝙸𝙾...\n\n` +
             `ꨄ︎ ${global.nmcreador}`
 
-        const audioPromise = acquireAudio(videoId)
-        void audioPromise.catch(() => {})
         const infoPromise = sock.sendMessage(
             msg.from,
             {
@@ -523,10 +533,12 @@ export default async function (
         ).catch(async (error: unknown) => {
             console.error('[PLAY] No se pudo enviar la información:', error)
             await msg.reply(infoText)
+        }).catch(() => {
+            console.warn('[PLAY] No se pudo enviar la vista previa, se continúa con el audio')
         })
 
+        audioAsset = await acquireAudio(videoId)
         await infoPromise
-        audioAsset = await audioPromise
 
         const fileName = `${cleanTitle(title)}.${audioAsset.extension}`
         const asDocument = audioAsset.size > 16 * 1024 * 1024 ||
@@ -547,18 +559,22 @@ export default async function (
 
         await sock.sendMessage(msg.from, media, {
             quoted,
-            mediaUploadTimeoutMs: 12 * 60 * 60 * 1000
+            mediaUploadTimeoutMs: TRANSFER_TIMEOUT
         })
 
     } catch (error: any) {
         console.error('[PLAY] Error:', error.message)
 
         await msg.reply(
-            `🍥 No se pudo descargar o enviar el audio.\n\n${error.message}`
+            '🍥 No se pudo descargar o enviar el audio. Intenta de nuevo en unos momentos.'
         )
 
     } finally {
         processing.delete(key)
-        if (audioAsset) await playAudioCache.release(audioAsset)
+        if (audioAsset) {
+            await playAudioCache.release(audioAsset).catch(() => {
+                console.warn('[PLAY] No se pudo eliminar el archivo temporal')
+            })
+        }
     }
 }

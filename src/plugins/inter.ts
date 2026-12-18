@@ -1,7 +1,6 @@
 import { createMentions } from '../lib/simple.ts';
 import axios from 'axios';
 
-const API_KEY = 'proyectsV2';
 const BASE_URL = 'https://api.stellarwa.xyz/sfw/interaction';
 
 const API_TIMEOUT = 20000;
@@ -143,12 +142,16 @@ function getPerformanceStatus(ms: number): string {
 
 async function downloadInteraction(action: string): Promise<Buffer> {
     const start = performance.now();
+    const key = String(global.key || '').trim();
+    if (!key) {
+        throw Object.assign(new Error('Falta global.key'), { code: 'MISSING_STELLAR_KEY' });
+    }
     const signal = AbortSignal.timeout(API_TIMEOUT);
 
     const response = await axios.get(BASE_URL, {
         params: {
             inter: action,
-            key: API_KEY
+            key
         },
         responseType: 'arraybuffer',
         timeout: API_TIMEOUT,
@@ -160,7 +163,7 @@ async function downloadInteraction(action: string): Promise<Buffer> {
         response.headers?.['content-type'] || ''
     ).toLowerCase();
 
-    let buffer = Buffer.from(response.data);
+    let buffer: Buffer = Buffer.isBuffer(response.data) ? response.data : Buffer.from(response.data);
 
     if (contentType.includes('application/json')) {
         const json = JSON.parse(buffer.toString('utf-8'));
@@ -188,7 +191,7 @@ async function downloadInteraction(action: string): Promise<Buffer> {
             file.headers?.['content-type'] || ''
         ).toLowerCase();
 
-        buffer = Buffer.from(file.data);
+        buffer = Buffer.isBuffer(file.data) ? file.data : Buffer.from(file.data);
     }
 
     if (!buffer.length) {
@@ -204,7 +207,8 @@ async function downloadInteraction(action: string): Promise<Buffer> {
         contentType.includes('image/gif') ||
         contentType.includes('application/octet-stream');
 
-    if (!validFormat) {
+    const prefix = buffer.subarray(0, 64).toString('utf8').trimStart();
+    if (!validFormat || /^[<{\[]/.test(prefix)) {
         throw new Error('Stellar devolvió un formato incompatible.');
     }
 
@@ -273,7 +277,7 @@ export default async function (
 
         const symbol = getRandomSymbol();
 
-        const caption = targetJid
+        const caption = targetJid && senderName !== targetName
             ? `${symbol} *${senderName}* ${descripcion} *${targetName}*`
             : `${symbol} *${senderName}* ${descripcion}`;
 

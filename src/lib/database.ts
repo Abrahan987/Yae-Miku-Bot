@@ -9,6 +9,9 @@ let groupSelect: StatementSync | undefined;
 let groupInsert: StatementSync | undefined;
 let messageCountUpsert: StatementSync | undefined;
 let primarySelect: StatementSync | undefined;
+let restrictionSelect: StatementSync | undefined;
+let restrictionDelete: StatementSync | undefined;
+const mutedUserSelects = new Map<number, StatementSync>();
 
 export async function loadDB() {
     db.exec(`
@@ -462,10 +465,15 @@ export function isGroupUserMuted(groupJid: string, jids: string[]): boolean {
     if (!groupJid.endsWith('@g.us')) return false;
     const ids = moderationUserIds(jids);
     if (!ids.length) return false;
-    const placeholders = ids.map(() => '?').join(', ');
-    return Boolean(db.prepare(
-        `SELECT 1 FROM group_muted_users WHERE groupJid = ? AND userJid IN (${placeholders}) LIMIT 1`
-    ).get(groupJid, ...ids));
+    let statement = mutedUserSelects.get(ids.length);
+    if (!statement) {
+        const placeholders = ids.map(() => '?').join(', ');
+        statement = db.prepare(
+            `SELECT 1 FROM group_muted_users WHERE groupJid = ? AND userJid IN (${placeholders}) LIMIT 1`
+        );
+        if (mutedUserSelects.size < 16) mutedUserSelects.set(ids.length, statement);
+    }
+    return Boolean(statement.get(groupJid, ...ids));
 }
 
 export function getGroupRestriction(groupJid: string): {
@@ -476,14 +484,14 @@ export function getGroupRestriction(groupJid: string): {
     created_at: number;
 } | null {
     if (!groupJid.endsWith('@g.us')) return null;
-    const row = db.prepare(`
+    const row = (restrictionSelect ??= db.prepare(`
         SELECT groupJid, reason, restricted_by, until_time, created_at
         FROM group_restrictions
         WHERE groupJid = ?
-    `).get(groupJid) as any;
+    `)).get(groupJid) as any;
     if (!row) return null;
     if (Number(row.until_time) > 0 && Number(row.until_time) <= Date.now()) {
-        db.prepare('DELETE FROM group_restrictions WHERE groupJid = ?').run(groupJid);
+        (restrictionDelete ??= db.prepare('DELETE FROM group_restrictions WHERE groupJid = ?')).run(groupJid);
         return null;
     }
     return row;

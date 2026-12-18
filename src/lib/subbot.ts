@@ -166,7 +166,10 @@ async function getVersion(): Promise<number[]> {
             );
 
             return baileysVersion.version;
-        })();
+        })().catch(error => {
+            subBotVersionPromise = undefined;
+            throw error;
+        });
     }
 
     return subBotVersionPromise;
@@ -474,6 +477,8 @@ export async function startSubBot(
                     }
                 }
 
+                if (!ensureCurrent()) return;
+
                 if (code === DisconnectReason.loggedOut) {
                     stopSession(phone, token);
 
@@ -504,6 +509,7 @@ export async function startSubBot(
                 try { sock.ws?.close(); } catch {}
 
                 const timer = setTimeout(() => {
+                    if (reconnectTimers.get(phone) !== timer) return;
                     reconnectTimers.delete(phone);
 
                     connect().catch(failSession);
@@ -515,8 +521,10 @@ export async function startSubBot(
 
         await handler(sock);
 
-        if (!connectionTimers.has(phone)) {
+        if (ensureCurrent() && pendingBots.get(phone) === sock && !connectionTimers.has(phone)) {
             const timeout = setTimeout(() => {
+                if (connectionTimers.get(phone) !== timeout) return;
+                connectionTimers.delete(phone);
                 if (!ensureCurrent() || activeBots.has(phone)) return;
 
                 if (canNotifyMain(mainSocket, mainChat)) {
