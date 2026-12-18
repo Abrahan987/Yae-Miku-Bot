@@ -1,118 +1,56 @@
 import { displayUserName } from '../lib/display-name.ts';
 import { createMentions, resolveTarget } from '../lib/simple.ts';
-import { db, getUser, updateUser, getWarnings } from '../lib/database.ts';
+import { db, getUserBalance, updateUser, getWarnings } from '../lib/database.ts';
 import { getPartner, getMarriageDate, toJid } from '../lib/marry.ts';
+import { sendYaeCard } from '../lib/yae-card.ts';
 
 export const command = ['perfil', 'profile'];
 export const category = 'economia';
-export const description = 'Muestra tu perfil: nombre, foto, dinero y pareja.';
+export const description = 'Consulta tu perfil o el de alguien mencionado o citado.';
 export const admin = false;
 export const botAdmin = false;
 
 export default async function (sock: any, msg: any, extra: any) {
-    const chatId = msg.from || msg.chat || extra?.chat;
-
+    const chat = msg.from || msg.chat || extra?.chat;
     try {
-        const resolved = await resolveTarget(sock, msg, chatId, extra?.participants);
+        const resolved = await resolveTarget(sock, msg, chat, extra?.participants);
         const target = resolved.key || msg.sender;
-        const number = target.split('@')[0];
-        const user = getUser(target);
-
-        const pushName = target === msg.sender ? (msg.pushName || '') : '';
-
-        if (!user.name && pushName) {
-            updateUser(target, {
-                name: pushName,
-                yen: user.yen,
-                banned: user.banned
-            });
-
-            user.name = pushName;
+        const user = getUserBalance(target);
+        if (!user.name && target === msg.sender && msg.pushName) {
+            updateUser(target, { name: msg.pushName });
         }
-
         const name = displayUserName(target, msg, sock, user.name);
-        const yen = Number(user.yen || 0);
-
-        const rankRow = db
-            .prepare('SELECT COUNT(*) + 1 AS pos FROM users WHERE yen > ?')
-            .get(yen) as any;
-
-        const totalRow = db
-            .prepare('SELECT COUNT(*) AS total FROM users')
-            .get() as any;
-
-        let messages = 0;
-        let warns = 0;
-
-        if (msg.isGroup) {
-            const row = db
-                .prepare('SELECT message_count FROM message_stats WHERE groupJid = ? AND userJid = ?')
-                .get(chatId, target) as any;
-
-            messages = row ? Number(row.message_count) : 0;
-            warns = getWarnings(chatId, target);
-        }
-
-        const scope = createMentions(chatId, sock, msg);
-        const mentioned = [target];
-
-        let caption =
-            `🍓͜ᩧ𑂳ᰍ  PERFIL · ${scope.tag(target)}\n\n` +
-            `🪷 Nombre: ${name}\n` +
-            `📱 Número: ${number}\n` +
-            `💰 Dinero: *¥${yen.toLocaleString()}*\n` +
-            `🏆 Ranking: *#${rankRow?.pos ?? 1}* de ${totalRow?.total ?? 1}`;
-
+        const scope = createMentions(chat, sock, msg, extra?.participants);
+        const tag = scope.tag(target);
+        const rank = db.prepare(`
+            SELECT (SELECT COUNT(*) + 1 FROM users WHERE yen > (SELECT yen FROM users WHERE jid = ?)) AS pos,
+                   (SELECT COUNT(*) FROM users) AS total
+        `).get(user.jid);
         const partner = getPartner(target);
-
-        if (partner) {
-            const partnerJid = toJid(partner);
-
-            mentioned.push(partnerJid);
-
-            const since = getMarriageDate(target);
-            const days = since
-                ? Math.max(0, Math.floor((Date.now() - since) / 86400000))
-                : 0;
-
-            caption += `\n💍 Pareja: ${scope.tag(partnerJid)}`;
-            caption += `\n💖 Casados hace: *${days} día${days === 1 ? '' : 's'}*`;
-
-        } else {
-            caption += `\n💍 Pareja: *Soltero/a*`;
-        }
-
+        const pair = partner && toJid(partner);
+        const since = pair && getMarriageDate(target);
+        const days = since ? Math.max(0, Math.floor((Date.now() - since) / 86400000)) : 0;
+        const metrics: [string, string][] = [
+            ['Economía', '¥' + BigInt(user.yen).toLocaleString('es-CO')],
+            ['Ranking', `#${rank.pos} / ${rank.total}`],
+            ['Relación', pair ? scope.tag(pair) : 'Soltero/a'],
+            pair ? ['Casados', since ? `${days} día${days === 1 ? '' : 's'}` : 'Sin fecha']
+                : ['Banco', '¥' + BigInt(user.bank).toLocaleString('es-CO')]
+        ];
         if (msg.isGroup) {
-            caption += `\n💬 Mensajes (grupo): *${messages.toLocaleString()}*`;
-            caption += `\n⚠️ Advertencias: *${warns}/3*`;
+            const row = db.prepare('SELECT message_count FROM message_stats WHERE groupJid = ? AND userJid = ?')
+                .get(chat, target);
+            metrics.push(['Mensajes del grupo', Number(row?.message_count || 0).toLocaleString('es-CO')],
+                ['Advertencias', `${getWarnings(chat, target)}/3`]);
         }
-
-        const mentions = scope.ids(mentioned);
-
-        let pp: string | null = null;
-
-        try {
-            pp = await sock.profilePictureUrl(target, 'image');
-        } catch {
-            pp = null;
-        }
-
-        if (pp) {
-            return sock.sendMessage(
-                chatId,
-                { image: { url: pp }, caption, mentions },
-                { quoted: msg }
-            );
-        }
-
-        return sock.sendMessage(
-            chatId,
-            { text: caption, mentions },
-            { quoted: msg }
-        );
-
-    } catch (error: any) {
-        console.error('[PERFIL ERROR]:', error);
+        return await sendYaeCard(sock, msg, {
+            title: 'Perfil de usuario', name, detail: tag, avatar: target, metrics,
+            note: pair ? `${tag}  ♡  ${scope.tag(pair)}` : tag,
+            mentions: scope.ids(pair ? [target, pair] : [target]),
+            buttons: [['Mi saldo', 'balance'], ['Ranking económico', 'economyboard'], ['Mi actividad', 'einfo']]
+        });
+    } catch (error) {
+        console.error('[PERFIL ERROR]', error);
         return msg.reply('⚠️ Ocurrió un error al obtener el perfil.');
     }
 }
