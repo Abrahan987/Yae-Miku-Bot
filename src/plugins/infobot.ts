@@ -35,8 +35,7 @@ export default async function (sock: any, msg: any, extra: any) {
                 ['Tiempo activo', uptime()], ['RAM del proceso', mib(mem.rss)],
                 ['Heap en uso', mib(mem.heapUsed)], ['Heap total', mib(mem.heapTotal)],
                 ['Subbots activos', String(subs)], ['Node.js', process.version]
-            ],
-            buttons: [['Latencia', 'ping'], ['Info del bot', 'infobot'], ['Mi perfil', 'perfil']]
+            ]
         });
     }
     return sendYaeCard(sock, msg, {
@@ -46,7 +45,6 @@ export default async function (sock: any, msg: any, extra: any) {
             ['Creador', 'ABRAHAN-M'], ['Librería', 'Yae-Baileys'],
             ['Comandos y alias', String(commandMap.size)], ['Prefijo', cardPrefix()],
             ['Conexión', type], ['Tiempo activo', uptime()]
-        ],
-        buttons: [['Abrir menú', 'menu'], ['Estado', 'status'], ['Creador', 'owner']]
+        ]
     });
 }

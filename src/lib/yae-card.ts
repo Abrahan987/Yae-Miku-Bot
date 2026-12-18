@@ -11,7 +11,6 @@ type Card = {
     detail: string;
     avatar?: string;
     metrics: [string, string][];
-    buttons: [string, string][];
     mentions?: string[];
     note?: string;
 };
@@ -19,6 +18,10 @@ type Card = {
 export function cardPrefix(): string {
     const value = (global as any).prefix;
     return [value].flat().find(p => typeof p === 'string' && p.length) || '.';
+}
+
+export function menuButtons() {
+    return [{ text: 'Abrir menú', id: cardPrefix() + 'menu' }];
 }
 
 function label(value: string, x: number, y: number, size: number, width: number, fill = '#fff5fb') {
@@ -85,7 +88,7 @@ async function render(sock: any, card: Card) {
 
 export async function sendYaeCard(sock: any, msg: any, card: Card) {
     const chat = msg.from || msg.chat || msg.key?.remoteJid;
-    const buttons = card.buttons.map(([text, cmd]) => ({ text, id: cardPrefix() + cmd }));
+    const buttons = menuButtons();
     const title = '🍓  ' + card.title.toUpperCase();
     const summary = [card.name, card.detail, ...card.metrics.map(([k,v]) => `${k}: *${v}*`)].join('\n');
     let image: Buffer | undefined;
@@ -107,7 +110,7 @@ export async function sendYaeCard(sock: any, msg: any, card: Card) {
             image = undefined;
         }
     }
-    const actions = buttons.map(b => b.id).join('  ·  ');
+    const actions = buttons[0].id;
     if (image) {
         try {
             return await sock.sendMessage(chat, { image, caption: [title, text, actions].join('\n'), mentions }, options);
