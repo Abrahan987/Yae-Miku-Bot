@@ -185,17 +185,27 @@ export function rememberGroupParticipants(participants: any[]): void {
     }
 }
 
-/** Complete visible label, including @ only for a real WhatsApp username. */
-export function displayUserName(jid: string, msg?: any, sock?: any, hint?: NameHint | string): string {
+export function cardPhoneJid(jid: string): string | undefined {
+    const address = decodeJid(jid);
+    const isPhone = (value: string) => /^[1-9]\d{5,14}@s\.whatsapp\.net$/.test(value);
+    if (isPhone(address)) return address;
+    if (!address.endsWith('@lid')) return;
+    return knownUserAddresses(address).find(isPhone);
+}
+
+function identity(jid: string, msg: any, sock: any, hint: NameHint | string | undefined, mode: 'name' | 'handle' | 'text') {
     const ids = userIds(jid);
-    if (!ids.length) return 'Usuario';
+    if (!ids.length) return mode === 'handle' ? '' : 'Usuario';
     const matches = (...others: unknown[]) => userIds(...others).some(id => ids.includes(id));
     const sender = msg && !msg.key?.fromMe && matches(msg.sender) ? msg : undefined;
     const own = sock?.user && matches(sock.user.id, sock.user.lid) ? sock.user : undefined;
-    const fromMessage = sender?.isGroup ? sender.key?.participantUsername : sender?.key?.remoteJidUsername;
-    const handle = usernameOf(fromMessage) || usernameOf(typeof hint === 'object' && hint?.username)
-        || usernameOf(own?.username) || storedUsername(ids);
-    if (handle) return displayUsername(handle);
+    if (mode !== 'name') {
+        const fromMessage = sender?.isGroup ? sender.key?.participantUsername : sender?.key?.remoteJidUsername;
+        const handle = usernameOf(fromMessage) || usernameOf(typeof hint === 'object' && hint?.username)
+            || usernameOf(own?.username) || storedUsername(ids);
+        if (handle) return displayUsername(handle);
+        if (mode === 'handle') return '';
+    }
     const currentName = cleanName(sender?.pushName) || hintedName(own);
     if (currentName) return currentName;
     const participantName = hintedName(hint);
@@ -203,4 +213,16 @@ export function displayUserName(jid: string, msg?: any, sock?: any, hint?: NameH
     const row = storedNames(ids);
     return cleanName(row?.observed) || ids.map(id => groupNames.get(id)).find(Boolean)
         || participantName || cleanName(row?.profile) || 'Usuario';
+}
+
+export function userHandle(jid: string, msg?: any, sock?: any, hint?: NameHint | string): string {
+    return identity(jid, msg, sock, hint, 'handle');
+}
+
+export function cardName(jid: string, msg?: any, sock?: any, hint?: NameHint | string): string {
+    return identity(jid, msg, sock, hint, 'name');
+}
+
+export function displayUserName(jid: string, msg?: any, sock?: any, hint?: NameHint | string): string {
+    return identity(jid, msg, sock, hint, 'text');
 }

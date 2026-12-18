@@ -1,4 +1,4 @@
-import { displayUserName } from '../lib/display-name.ts';
+import { cardName, cardPhoneJid, userHandle } from '../lib/display-name.ts';
 import { createMentions } from '../lib/simple.ts';
 import { UserJid } from '#simple';
 import { findParticipant } from '../lib/simple.ts';
@@ -10,7 +10,7 @@ export const description = 'Muestra información de WhatsApp de un usuario (JID,
 const num = (x: any): string =>
     String(x || '').split('@')[0].split(':')[0].replace(/[^\d]/g, '');
 
-export default async function (sock: any, msg: any) {
+export default async function (sock: any, msg: any, extra?: any) {
     const raw: string = (msg.mentionedJid || [])[0] || msg.quoted?.sender || msg.sender;
 
     if (!raw) {
@@ -31,11 +31,11 @@ export default async function (sock: any, msg: any) {
         // Si estamos en un grupo, buscamos al usuario en los participantes para obtener JID y LID reales.
         if (msg.isGroup) {
             try {
-                const metadata = await sock.groupMetadata(msg.from);
+                const participants = extra?.participants ?? (await sock.groupMetadata(msg.from))?.participants;
                 let resolved = raw;
                 try { resolved = UserJid(sock, msg.from, raw) || raw; } catch {}
 
-                const p = findParticipant(metadata?.participants || [], raw, resolved);
+                const p = findParticipant(participants || [], raw, resolved);
 
                 if (p) {
                     if (p.phoneNumber) jid = p.phoneNumber;
@@ -54,11 +54,11 @@ export default async function (sock: any, msg: any) {
             try { jid = UserJid(sock, msg.from, raw) || raw; } catch {}
         }
 
-        const number = num(jid.endsWith('@s.whatsapp.net') ? jid : raw);
-        const jidShow = jid.endsWith('@s.whatsapp.net') ? jid : `${number}@s.whatsapp.net`;
+        const phone = cardPhoneJid(jid) || cardPhoneJid(raw);
+        const number = phone ? '+' + num(phone) : 'No disponible';
+        const jidShow = phone || 'No disponible';
         const lidShow = lid || 'No disponible';
-
-        const target = jid.endsWith('@s.whatsapp.net') ? jid : raw;
+        const target = phone || raw;
 
         let profileUrl = '';
         try { profileUrl = (await sock.profilePictureUrl(target, 'image')) || ''; } catch {}
@@ -70,16 +70,16 @@ export default async function (sock: any, msg: any) {
         } catch {}
 
         const tags = createMentions(msg.from, sock, msg, participant ? [participant] : undefined);
-        const knownName = displayUserName(target, msg, sock, participant);
+        const knownName = cardName(target, msg, sock, participant);
         const text = [
             `${(global as any).namebot}`,
             '',
             '🔍 *INFORMACIÓN DE WHATSAPP*',
             '',
-            `📱 *Número:* +${number || 'No disponible'}`,
+            `📱 *Número:* ${number}`,
             `🆔 *JID:* ${jidShow}`,
             `🔐 *LID:* ${lidShow}`,
-            `👤 *Usuario:* ${tags.tag(target)}`,
+            `👤 *Usuario:* ${userHandle(target, msg, sock, participant) || tags.tag(target)}`,
             ...(knownName === 'Usuario' ? [] : [`*Nombre:* ${knownName}`]),
             `📝 *Estado:* ${status}`,
             `📸 *Foto:* ${profileUrl ? 'Disponible' : 'Sin foto'}`,

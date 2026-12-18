@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import axios from 'axios';
 
+// Yae Miko, Genshin Impact © COGNOSPHERE — https://www.hoyolab.com/article/16367967
 const background = fileURLToPath(new URL('../assets/yae-v2.webp', import.meta.url));
 const footer = 'Yae-Baileys  ✿  ABRAHAN-M';
 let rendering = 0;
@@ -66,9 +67,19 @@ async function render(sock: any, card: Card) {
     const overlay = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" font-family="sans-serif" font-weight="bold">
         <defs>
             <linearGradient id="panel" x2="0.9" y2="1"><stop stop-color="#581536" stop-opacity=".95"/><stop offset="1" stop-color="#170919" stop-opacity=".94"/></linearGradient>
-            <linearGradient id="shade"><stop stop-color="#110310" stop-opacity=".4"/><stop offset=".53" stop-color="#180515" stop-opacity=".63"/><stop offset=".73" stop-color="#160311" stop-opacity="0"/></linearGradient>
+            <linearGradient id="shade">
+                <stop offset="0" stop-color="#180615"/>
+                <stop offset=".44" stop-color="#280f24"/>
+                <stop offset=".54" stop-color="#250e22" stop-opacity=".88"/>
+                <stop offset=".7" stop-color="#250e22" stop-opacity="0"/>
+            </linearGradient>
+            <linearGradient id="base" x2="0" y2="1">
+                <stop offset=".67" stop-color="#240720" stop-opacity="0"/>
+                <stop offset="1" stop-color="#160515" stop-opacity=".85"/>
+            </linearGradient>
         </defs>
         <rect width="1200" height="800" fill="url(#shade)"/>
+        <rect width="1200" height="800" fill="url(#base)"/>
         <g transform="translate(68 59) scale(.46)">${petals}</g>
         ${label('YAE   /   V2', 110, 70, 32, 280, '#ff93ca')}
         <path d="M326 58H622" stroke="#bb5080" stroke-width="2"/>
@@ -81,15 +92,19 @@ async function render(sock: any, card: Card) {
         ${grid}
         <path d="M48 749H175M655 749H791" stroke="#ff89bf" stroke-width="2"/>
         ${label('Yae-Baileys   /   ABRAHAN-M', 201, 759, 29, 435, '#ffc7e1')}
+        <text x="1165" y="759" text-anchor="end" font-size="19" fill="#ffe2f0">© COGNOSPHERE</text>
     </svg>`);
-    return sharp(background).composite([{ input: overlay }, ...(photo ? [{ input: photo, left: 53, top: 160 }] : [])])
+    return sharp(background)
+        .extract({ left: 0, top: 0, width: 680, height: 800 })
+        .extend({ left: 520, background: '#180615' })
+        .composite([{ input: overlay }, ...(photo ? [{ input: photo, left: 53, top: 160 }] : [])])
         .jpeg({ quality: 86, mozjpeg: false }).toBuffer();
 }
 
 export async function sendYaeCard(sock: any, msg: any, card: Card) {
     const chat = msg.from || msg.chat || msg.key?.remoteJid;
     const buttons = menuButtons();
-    const title = '🍓  ' + card.title.toUpperCase();
+    const title = '🍓͜ᩧ𑂳ᰍ  ' + card.title.toUpperCase();
     const summary = [card.name, card.detail, ...card.metrics.map(([k,v]) => `${k}: *${v}*`)].join('\n');
     let image: Buffer | undefined;
     if (rendering < 2) {

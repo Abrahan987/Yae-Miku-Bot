@@ -3,7 +3,7 @@ import { menuButtons } from '../lib/yae-card.ts';
 import path from 'path';
 import sharp from 'sharp';
 import axios from 'axios';
-import { displayUserName } from '../lib/display-name.ts';
+import { cardName, cardPhoneJid, userHandle } from '../lib/display-name.ts';
 import { createMentions, resolveTarget } from '../lib/simple.ts';
 import { db, getUserBalance, updateUser, getWarnings } from '../lib/database.ts';
 import { getPartner, getMarriageDate, toJid } from '../lib/marry.ts';
@@ -474,7 +474,8 @@ export default async function (
         );
 
         const target = resolved.key || msg.sender;
-        const number = target.split('@')[0];
+        const phone = cardPhoneJid(target);
+        const number = phone ? '+' + phone.split('@')[0] : 'No disponible';
         const user = getUserBalance(target);
 
         const pushName = target === msg.sender
@@ -489,11 +490,11 @@ export default async function (
             user.name = pushName;
         }
 
-        const name = displayUserName(
+        const name = cardName(
             target,
             msg,
             sock,
-            user.name
+            resolved.target || user.name
         );
 
         const yen = BigInt(user.yen || 0);
@@ -538,13 +539,13 @@ export default async function (
 
             mentioned.push(partnerJid);
 
-            partnerName = displayUserName(
+            partnerName = cardName(
                 partnerJid,
                 msg,
                 sock
             );
 
-            partnerTag = scope.tag(partnerJid);
+            partnerTag = userHandle(partnerJid, msg, sock) || scope.tag(partnerJid);
 
             const since = getMarriageDate(target);
 
@@ -574,9 +575,7 @@ export default async function (
             image = await renderProfile({
                 name: normalizeName(name),
                 number,
-                numberLabel: target.endsWith('@lid')
-                    ? 'ID'
-                    : 'Número',
+                numberLabel: 'Número',
                 money,
                 rank,
                 total,
@@ -594,7 +593,7 @@ export default async function (
         const title = '🍓͜ᩧ𑂳ᰍ  𝗬𝗔𝗘 • 𝗣𝗥𝗢𝗙𝗜𝗟𝗘';
 
         const caption =
-            `ꕤ Usuario: ${scope.tag(target)}\n` +
+            `ꕤ Usuario: ${userHandle(target, msg, sock, resolved.target) || scope.tag(target)}\n` +
             `ꕤ Dinero: *${money}*\n` +
             `ꕤ Ranking: *#${rank}/${total}*\n` +
             `ꕤ Pareja: ${partnerTag}` +
