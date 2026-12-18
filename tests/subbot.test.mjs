@@ -27,7 +27,7 @@ test('subbots reintentan la versión tras un fallo y no dejan temporizadores si 
                          open: () => listeners.get('connection.update')({connection:'open'}) }
             }`],
         ['#handler', 'export const handler = sock => sock.open()'],
-        ['./botcontext.ts', 'export const makeBaileysSignalRepository = () => {}'],
+        ['./botcontext.ts', 'export const makeBaileysSignalRepository = () => {}; export const trackBotConnection = () => {}'],
         ['./subbot_config.ts', 'export const initializeSubBotConfig = () => {}']
     ])
     const hooks = registerHooks({

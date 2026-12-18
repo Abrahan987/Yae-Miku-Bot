@@ -9,6 +9,7 @@ import {
 } from 'baileys';
 import { LRUCache } from 'lru-cache';
 
+const missingLidFiles = new LRUCache<string, true>({ max: 2000, ttl: 5000 });
 const sessionDirs = (): string[] => {
     const dirs = [path.join(process.cwd(), 'sessions')];
     const subsDir = path.join(process.cwd(), 'subs');
@@ -27,7 +28,9 @@ const maxLidCacheSize = 5000;
 export const lidCache = new Map<string, string>();
 
 function setLidCache(lid: string, jid: string): void {
-    if (lidCache.size >= maxLidCacheSize) {
+    if (lidCache.get(lid) === jid) return;
+    missingLidFiles.delete(lid);
+    if (!lidCache.has(lid) && lidCache.size >= maxLidCacheSize) {
         const firstKey = lidCache.keys().next().value;
 
         if (firstKey) {
@@ -38,9 +41,9 @@ function setLidCache(lid: string, jid: string): void {
     lidCache.set(lid, jid);
 }
 
-const messageCache = new WeakMap<object, any>();
+const messageCache = new WeakMap<object, WeakMap<object, any>>();
 const contentTypeCache = new WeakMap<object, string | undefined>();
-const mediaMessageCache = new WeakMap<object, Map<string, { message: any; expiresAt: number }>>();
+const mediaMessageCache = new WeakMap<object, LRUCache<string, object>>();
 const MEDIA_MESSAGE_CACHE_LIMIT = 500;
 const MEDIA_MESSAGE_CACHE_TTL = 60 * 60 * 1000;
 
@@ -173,37 +176,25 @@ function rememberMediaMessage(sock: any, message: any): void {
 
     let cache = mediaMessageCache.get(sock);
     if (!cache) {
-        cache = new Map();
+        cache = new LRUCache<string, object>({ max: MEDIA_MESSAGE_CACHE_LIMIT, ttl: MEDIA_MESSAGE_CACHE_TTL });
         mediaMessageCache.set(sock, cache);
     }
 
-    const now = Date.now();
-    for (const [cacheKey, entry] of cache) {
-        if (entry.expiresAt <= now) cache.delete(cacheKey);
-    }
-
-    const cacheKey = `${chatJid}:${id}`;
-    cache.delete(cacheKey);
-    cache.set(cacheKey, { message: message.message, expiresAt: now + MEDIA_MESSAGE_CACHE_TTL });
-    while (cache.size > MEDIA_MESSAGE_CACHE_LIMIT) {
-        const oldest = cache.keys().next().value;
-        if (oldest) cache.delete(oldest);
-        else break;
-    }
+    // Keep only the download reference. A thumbnail or quoted thread can dwarf the media key.
+    const media = content[type as string];
+    const reference = {
+        mediaKey: Buffer.from(media.mediaKey),
+        directPath: media.directPath,
+        url: media.url,
+        fileLength: media.fileLength,
+        fileSha256: media.fileSha256 && Buffer.from(media.fileSha256),
+        fileEncSha256: media.fileEncSha256 && Buffer.from(media.fileEncSha256)
+    };
+    cache.set(`${chatJid}:${id}`, { [type as string]: reference });
 }
 
 function getCachedMediaMessage(sock: any, chatJid: string, messageId: string): any {
-    const cache = sock && mediaMessageCache.get(sock);
-    const cacheKey = `${decodeJid(chatJid)}:${messageId}`;
-    const entry = cache?.get(cacheKey);
-    if (!entry) return null;
-    if (entry.expiresAt <= Date.now()) {
-        cache?.delete(cacheKey);
-        return null;
-    }
-    cache!.delete(cacheKey);
-    cache!.set(cacheKey, entry);
-    return entry.message;
+    return mediaMessageCache.get(sock)?.get(`${decodeJid(chatJid)}:${messageId}`);
 }
 
 function extractMessageBody(
@@ -286,7 +277,7 @@ export const UserJid = (
                 sock.signalRepository.lidMapping
                     .mappingCache?.get(`lid:${lidNumber}`);
 
-            if (cachedPn) {
+            if (typeof cachedPn === 'string' && /^\d+$/.test(cachedPn)) {
                 const resolvedJid =
                     `${cachedPn}@s.whatsapp.net`;
 
@@ -297,6 +288,7 @@ export const UserJid = (
         } catch {}
     }
 
+    if (!/^\d+$/.test(lidNumber) || missingLidFiles.has(lidNumber)) return cleanJid;
     for (const dir of sessionDirs()) {
         const mappingFile = path.join(
             dir,
@@ -309,7 +301,7 @@ export const UserJid = (
                     fs.readFileSync(mappingFile, 'utf-8')
                 );
 
-                if (phoneStr) {
+                if (typeof phoneStr === 'string' && /^\d+$/.test(phoneStr)) {
                     const resolvedJid =
                         `${phoneStr}@s.whatsapp.net`;
 
@@ -321,6 +313,7 @@ export const UserJid = (
         } catch {}
     }
 
+    missingLidFiles.set(lidNumber, true);
     return cleanJid;
 };
 
@@ -389,7 +382,7 @@ function processQuotedMessage(
                 const cachedType = getCachedContentType(cachedRaw);
                 const cachedMedia = cachedType ? cachedRaw[cachedType] : null;
                 if (cachedType === quotedType && hasMediaDownloadReference(cachedMedia)) {
-                    quotedMsg = cachedMedia;
+                    quotedMsg = { ...quotedMsg, ...cachedMedia };
                 }
             }
         }
@@ -476,9 +469,8 @@ export function serialize(
         return null;
     }
 
-    if (messageCache.has(m)) {
-        return messageCache.get(m);
-    }
+    const perSocket = messageCache.get(sock);
+    if (perSocket?.has(m)) return perSocket.get(m);
 
     try {
         rememberMediaMessage(sock, m);
@@ -511,7 +503,8 @@ export function serialize(
         );
 
         const rawSender = decodeJid(
-            key.participant || remoteJid
+            key.participant || m.participant ||
+            (key.fromMe && chat.endsWith('@g.us') ? sock.user?.id : remoteJid)
         );
 
         const sender = UserJid(
@@ -578,7 +571,9 @@ export function serialize(
                 )
         };
 
-        messageCache.set(m, result);
+        const cache = perSocket || new WeakMap<object, any>();
+        if (!perSocket) messageCache.set(sock, cache);
+        cache.set(m, result);
 
         return result;
     } catch (error) {

@@ -12,7 +12,7 @@ import makeWASocket, {
 import qrcode from 'qrcode';
 import { handler } from '#handler';
 import { commandMap } from '#loader';
-import { makeBaileysSignalRepository } from './botcontext.ts';
+import { makeBaileysSignalRepository, trackBotConnection } from './botcontext.ts';
 import { initializeSubBotConfig } from './subbot_config.ts';
 
 const subsDir = path.join(process.cwd(), 'subs');
@@ -86,6 +86,7 @@ function stopSession(phone: string, token?: symbol): void {
     sessionTokens.delete(phone);
 
     for (const sock of new Set([pending, active].filter(Boolean))) {
+        trackBotConnection(sock, 'close');
         try { sock.ev?.removeAllListeners(); } catch {}
         try { sock.end?.(new Error('Sub-bot session stopped')); } catch {}
         try { sock.ws?.close(); } catch {}

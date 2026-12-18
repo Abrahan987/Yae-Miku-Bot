@@ -15,7 +15,7 @@ export function isOwner(sock: any, msg: any, rawMsg?: any): boolean {
         .filter(Boolean)
         .flatMap((n) => [n, strip(n)]);
 
-    const key = rawMsg?.key || {};
+    const key = rawMsg?.key || msg?.key || {};
     if (key.fromMe && isMainBot(sock)) return true;
     if (key.fromMe) {
         return [sock?.user?.id, sock?.subbotPhone]
@@ -25,18 +25,18 @@ export function isOwner(sock: any, msg: any, rawMsg?: any): boolean {
             .some((n) => !!n && owners.includes(n));
     }
 
-    const ids = msg?.isGroup
-        ? [key.participant, key.participantPn, key.participantAlt]
-        : [key.remoteJid, key.remoteJidAlt];
-    const nums = ids
-        .filter((id) => typeof id === 'string' && !!id)
-        .map((id) => UserJid(sock, msg?.from, decodeJid(id)))
-        .filter((id) => id.endsWith('@s.whatsapp.net'))
-        .map(norm)
-        .filter(Boolean)
-        .flatMap((n) => [n, strip(n)]);
-
-    return nums.some((n) => owners.includes(n));
+    const group = key.remoteJid?.endsWith('@g.us') ?? msg?.isGroup;
+    const ids = (group
+        ? [key.participant || rawMsg?.participant, key.participantPn, key.participantAlt]
+        : [key.remoteJid, key.remoteJidAlt])
+        .map(decodeJid).filter(Boolean);
+    // Never treat a LID's digits, a mention, or a quoted participant as a phone number.
+    const direct = ids.filter(id => /^\d+@s\.whatsapp\.net$/.test(id));
+    const phones = direct.length ? direct : ids
+        .filter(id => /^\d+@lid$/.test(id))
+        .map(id => UserJid(sock, msg?.from, id))
+        .filter(id => /^\d+@s\.whatsapp\.net$/.test(id));
+    return phones.length > 0 && phones.every(id => owners.includes(strip(norm(id))));
 }
 
 /** Mensaje con la decoracion de Yae */
@@ -112,7 +112,7 @@ export function isMainPrivateModeOwner(sock: any, msg: any, rawMsg: any): boolea
 }
 
 export function isSubbotPrivateModeOwner(sock: any, msg: any, rawMsg: any, phone: string): boolean {
-    if (rawMsg?.key?.fromMe) return true;
+    if (rawMsg?.key?.fromMe || isOwner(sock, msg, rawMsg)) return true;
     const config = getSubBotConfig(phone);
     if (!config) return false;
     const storedOwner = numberOf(String(config.owner_jid || ''));

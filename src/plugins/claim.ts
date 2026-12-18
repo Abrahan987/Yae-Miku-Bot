@@ -1,7 +1,8 @@
-import { withGacha, getCatalog, getClaim, setClaim, getRoll, getClaimMessage, cd, cdLeft, cdSet, fmtTime } from '../lib/gacha.ts';
+import { withGacha, getCatalog, claimRoll, getRoll, getClaimMessage, cd, cdLeft, fmtTime } from '../lib/gacha.ts';
 
 export const command = ['claim', 'c', 'reclamar'];
 export const category = 'gacha';
+export const needsGroupMetadata = false;
 export const description = 'Reclamar un personaje.';
 
 const CLAIM_COOLDOWN = 30 * 60 * 1000;
@@ -19,24 +20,20 @@ export default withGacha(async ({ displayName, msg, chatId, userJid, extra, repl
 
     const now = Date.now();
 
-    const owner = getClaim(chatId, char.id);
-    if (owner || roll.claimed) {
-        return reply('CLAIM', `El personaje *${char.name}* ya ha sido reclamado por *${displayName(owner?.userJid || roll.rollerJid)}*.`);
+    const result = claimRoll(chatId, quotedId, userJid, CLAIM_COOLDOWN);
+    if (result.status === 'missing') return reply('CLAIM', 'Debes citar un personaje válido para reclamar.');
+    if (result.status === 'cooldown') return reply('CLAIM', `Debes esperar *${fmtTime(result.left)}* para usar *${extra.command}* de nuevo.`);
+    if (result.status === 'claimed') {
+        return reply('CLAIM', `El personaje *${char.name}* ya ha sido reclamado por *${displayName(result.owner)}*.`);
     }
-
-    if (roll.rollerJid !== userJid && now < roll.reservedUntil) {
+    if (result.status === 'reserved') {
         const seconds = ((roll.reservedUntil - now) / 1000).toFixed(1);
         return reply('CLAIM', `Este personaje está protegido por *${displayName(roll.rollerJid)}* durante *${seconds}s*.`);
     }
-
-    if (now > roll.expiresAt) {
+    if (result.status === 'expired') {
         const seconds = ((now - roll.expiresAt) / 1000).toFixed(1);
         return reply('CLAIM', `El personaje ha expirado » ${seconds}s.`);
     }
-
-    setClaim(chatId, char.id, userJid);
-    roll.claimed = true;
-    cdSet(userJid, cd.claim(chatId), CLAIM_COOLDOWN);
 
     const name = displayName(userJid);
     const custom = getClaimMessage(userJid);

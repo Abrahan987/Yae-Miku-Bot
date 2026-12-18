@@ -2,20 +2,20 @@ import { withGacha, y, getCatalog, getClaim, charValue, getCharImage, registerRo
 
 export const command = ['rollwaifu', 'rw', 'roll'];
 export const category = 'gacha';
+export const needsGroupMetadata = false;
 export const description = 'Waifu o husbando aleatorio.';
 
 const ROLL_COOLDOWN = 15 * 60 * 1000;
-const locks = new Map<string, number>();
+const locks = new Set<string>();
 
 export default withGacha(async ({ displayName, sock, raw, chatId, userJid, reply }) => {
-    const now = Date.now();
-    const lock = locks.get(userJid);
-    if (lock && now - lock < 15000) return;
+    const lock = `${chatId}:${userJid}`;
+    if (locks.has(lock)) return;
 
     const left = cdLeft(userJid, cd.roll(chatId));
     if (left > 0) return reply('ROLL', `Debes esperar *${fmtTime(left)}* para usar *rw* de nuevo.`);
 
-    locks.set(userJid, now);
+    locks.add(lock);
 
     try {
         const { all } = getCatalog();
@@ -40,19 +40,19 @@ export default withGacha(async ({ displayName, sock, raw, chatId, userJid, reply
 
         const sent = await sock.sendMessage(chatId, { image, caption }, { quoted: raw });
 
-        if (sent?.key?.id) {
-            registerRoll(chatId, sent.key.id, {
-                charId: char.id,
-                rollerJid: userJid,
-                createdAt: now,
-                reservedUntil: now + 20000,
-                expiresAt: now + 60000,
-                claimed: false
-            });
-        }
+        if (!sent?.key?.id) return;
+        const now = Date.now();
+        registerRoll(chatId, sent.key.id, {
+            charId: char.id,
+            rollerJid: userJid,
+            createdAt: now,
+            reservedUntil: now + 20000,
+            expiresAt: now + 60000,
+            claimed: false
+        });
 
         cdSet(userJid, cd.roll(chatId), ROLL_COOLDOWN);
     } finally {
-        locks.delete(userJid);
+        locks.delete(lock);
     }
 });

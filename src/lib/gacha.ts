@@ -1,5 +1,5 @@
-import { createMentions } from './simple.ts';
-import { displayUserName } from './display-name.ts';
+import { createMentions, UserJid, decodeJid } from './simple.ts';
+import { displayUserName, knownUserAddresses } from './display-name.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,6 +48,21 @@ db.exec(`
         favorite TEXT DEFAULT '',
         PRIMARY KEY (chatId, userJid)
     );
+
+    CREATE TABLE IF NOT EXISTS gacha_rolls (
+        chatId TEXT NOT NULL,
+        msgId TEXT NOT NULL,
+        charId TEXT NOT NULL,
+        rollerJid TEXT NOT NULL,
+        createdAt INTEGER NOT NULL,
+        reservedUntil INTEGER NOT NULL,
+        expiresAt INTEGER NOT NULL,
+        claimed INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (chatId, msgId)
+    );
+    CREATE INDEX IF NOT EXISTS idx_gacha_roller ON gacha_rolls(chatId, rollerJid);
+    CREATE INDEX IF NOT EXISTS idx_gacha_roll_expiry ON gacha_rolls(expiresAt);
+    CREATE INDEX IF NOT EXISTS idx_gacha_sales_seller ON gacha_sales(chatId, sellerJid);
 
     CREATE TABLE IF NOT EXISTS gacha_profile (
         userJid TEXT PRIMARY KEY,
@@ -681,6 +696,53 @@ export function stripMentions(text: string): string {
         .trim();
 }
 
+// These aliases are for game data only. Permissions use the original WhatsApp envelope.
+const legacyClaim = db.prepare('SELECT 1 FROM gacha_claims WHERE chatId = ? AND userJid = ? LIMIT 1');
+const legacyRoll = db.prepare('SELECT 1 FROM gacha_rolls WHERE chatId = ? AND rollerJid = ? LIMIT 1');
+let legacyCooldown: ReturnType<typeof db.prepare>;
+const migrateClaim = db.prepare('UPDATE gacha_claims SET userJid = ? WHERE chatId = ? AND userJid = ?');
+const migrateSale = db.prepare('UPDATE gacha_sales SET sellerJid = ? WHERE chatId = ? AND sellerJid = ?');
+const migrateRoll = db.prepare('UPDATE gacha_rolls SET rollerJid = ? WHERE chatId = ? AND rollerJid = ?');
+const migrateFavorite = db.prepare('UPDATE OR IGNORE gacha_users SET userJid = ? WHERE chatId = ? AND userJid = ?');
+let mergeCooldown: ReturnType<typeof db.prepare>;
+let clearCooldown: ReturnType<typeof db.prepare>;
+
+function gameIdentity(sock: any, chatId: string, jid: string, raw?: string): string {
+    const current = UserJid(sock, chatId, jid) || jid;
+    const aliases = new Set(knownUserAddresses(current));
+    const original = decodeJid(raw);
+    if (original.endsWith('@lid') && UserJid(sock, chatId, original) === current) aliases.add(original);
+    const phones = [...aliases].filter(id => /^\d+@s\.whatsapp\.net$/.test(id));
+    if (phones.length !== 1) return current;
+    const phone = phones[0];
+    for (const lid of aliases) {
+        if (!/^\d+@lid$/.test(lid)) continue;
+        const resolved = UserJid(sock, chatId, lid);
+        if (resolved !== lid && resolved !== phone) continue;
+        legacyCooldown ??= db.prepare(`
+            SELECT action, until_time FROM economy_cooldowns WHERE userJid = ? AND action IN (?, ?)
+        `);
+        const cooldowns = legacyCooldown.all(lid, cd.roll(chatId), cd.claim(chatId));
+        if (!cooldowns.length && !legacyClaim.get(chatId, lid) && !legacyRoll.get(chatId, lid)) continue;
+        transaction(() => {
+            migrateClaim.run(phone, chatId, lid);
+            migrateSale.run(phone, chatId, lid);
+            migrateRoll.run(phone, chatId, lid);
+            migrateFavorite.run(phone, chatId, lid);
+            for (const row of cooldowns) {
+                mergeCooldown ??= db.prepare(`
+                    INSERT INTO economy_cooldowns(userJid, action, until_time) VALUES (?, ?, ?)
+                    ON CONFLICT(userJid, action) DO UPDATE SET until_time = MAX(until_time, excluded.until_time)
+                `);
+                clearCooldown ??= db.prepare('DELETE FROM economy_cooldowns WHERE userJid = ? AND action = ?');
+                mergeCooldown.run(phone, row.action, row.until_time);
+                clearCooldown.run(lid, row.action);
+            }
+        });
+    }
+    return phone;
+}
+
 export async function resolveTarget(
     sock: any,
     msg: any,
@@ -693,7 +755,8 @@ export async function resolveTarget(
         participants
     );
 
-    return result.key || result.resolved || null;
+    const target = result.key || result.resolved;
+    return target ? gameIdentity(sock, msg.from, target, result.raw) : null;
 }
 
 export function findInHarem(
@@ -766,29 +829,46 @@ interface RollEntry {
     claimed: boolean;
 }
 
-const rolls = new Map<string, RollEntry>();
+const insertRoll = db.prepare(`
+    INSERT INTO gacha_rolls (chatId, msgId, charId, rollerJid, createdAt, reservedUntil, expiresAt, claimed)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(chatId, msgId) DO NOTHING
+`);
+const readRoll = db.prepare('SELECT * FROM gacha_rolls WHERE chatId = ? AND msgId = ?');
+const expireRolls = db.prepare('DELETE FROM gacha_rolls WHERE expiresAt < ?');
+const markRoll = db.prepare(`
+    UPDATE gacha_rolls SET claimed = 1
+    WHERE chatId = ? AND msgId = ? AND charId = ? AND claimed = 0 AND expiresAt >= ?
+`);
 
-export function registerRoll(
-    chatId: string,
-    msgId: string,
-    entry: RollEntry
-): void {
-    const now = Date.now();
-
-    for (const [key, value] of rolls) {
-        if (value.expiresAt + 60000 < now) {
-            rolls.delete(key);
-        }
-    }
-
-    rolls.set(`${chatId}:${msgId}`, entry);
+export function registerRoll(chatId: string, msgId: string, entry: RollEntry): void {
+    insertRoll.run(chatId, msgId, entry.charId, entry.rollerJid, entry.createdAt,
+        entry.reservedUntil, entry.expiresAt, Number(entry.claimed));
 }
 
-export function getRoll(
-    chatId: string,
-    msgId: string
-): RollEntry | undefined {
-    return rolls.get(`${chatId}:${msgId}`);
+export function getRoll(chatId: string, msgId: string): RollEntry | undefined {
+    const row = readRoll.get(chatId, msgId) as any;
+    if (!row || row.expiresAt + 60000 < Date.now()) return;
+    return { ...row, claimed: Boolean(row.claimed) };
+}
+
+export function claimRoll(chatId: string, msgId: string, userJid: string, cooldown: number) {
+    return transaction(() => {
+        const roll = getRoll(chatId, msgId);
+        if (!roll) return { status: 'missing' } as const;
+        const now = Date.now();
+        const owner = getClaim(chatId, roll.charId);
+        if (owner || roll.claimed) {
+            return { status: 'claimed', owner: owner?.userJid || roll.rollerJid } as const;
+        }
+        if (now > roll.expiresAt) return { status: 'expired' } as const;
+        if (roll.rollerJid !== userJid && now < roll.reservedUntil) return { status: 'reserved' } as const;
+        const left = cdLeft(userJid, cd.claim(chatId));
+        if (left > 0) return { status: 'cooldown', left } as const;
+        if (!markRoll.run(chatId, msgId, roll.charId, now).changes) return { status: 'missing' } as const;
+        setClaim(chatId, roll.charId, userJid);
+        cdSet(userJid, cd.claim(chatId), cooldown);
+        return { status: 'ok' } as const;
+    });
 }
 
 const lastSeen = new Map<string, number>();
@@ -917,6 +997,7 @@ export async function findImages(
                 res.headers.get('content-type') || '';
 
             if (!res.ok || !type.includes('json')) {
+                await res.body?.cancel();
                 continue;
             }
 
@@ -964,18 +1045,29 @@ export async function getCharImage(
                 signal: AbortSignal.timeout(15000)
             });
 
-            if (!res.ok) continue;
-
-            const buffer = Buffer.from(
-                await res.arrayBuffer()
-            );
-
-            if (
-                buffer.length > 0 &&
-                buffer.length <= 15 * 1024 * 1024
-            ) {
-                return buffer;
+            const limit = 15 * 1024 * 1024;
+            if (!res.ok || !res.body || Number(res.headers.get('content-length')) > limit) {
+                await res.body?.cancel();
+                continue;
             }
+            const reader = res.body.getReader();
+            const chunks: Uint8Array[] = [];
+            let size = 0;
+            try {
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    size += value.byteLength;
+                    if (size > limit) {
+                        await reader.cancel();
+                        break;
+                    }
+                    chunks.push(value);
+                }
+            } finally {
+                reader.releaseLock();
+            }
+            if (size > 0 && size <= limit) return Buffer.concat(chunks, size);
 
         } catch {}
     }
@@ -1048,44 +1140,44 @@ export function withGacha(
             msg
         );
 
-        const ctx: GachaContext = {
-            sock,
-            msg,
-            extra,
-
-            participants: extra?.participants || [],
-
-            tag: jid =>
-                groupMentions.tag(jid),
-
-            displayName: jid =>
-                displayUserName(jid, msg, sock),
-
-            raw,
-
-            args: extra.args || [],
-
-            chatId: msg.from,
-
-            userJid: msg.sender,
-
-            reply: (title, body) =>
-                msg.reply(y(title, body)),
-
-            send: (text, mentions = []) =>
-                sock.sendMessage(
-                    msg.from,
-                    {
-                        text,
-                        mentions: groupMentions.ids(mentions)
-                    },
-                    raw
-                        ? { quoted: raw }
-                        : undefined
-                )
-        };
-
         try {
+            const ctx: GachaContext = {
+                sock,
+                msg,
+                extra,
+
+                participants: extra?.participants || [],
+
+                tag: jid =>
+                    groupMentions.tag(jid),
+
+                displayName: jid =>
+                    displayUserName(jid, msg, sock),
+
+                raw,
+
+                args: extra.args || [],
+
+                chatId: msg.from,
+
+                userJid: gameIdentity(sock, msg.from, msg.sender, raw?.key?.participant || msg.key?.participant),
+
+                reply: (title, body) =>
+                    msg.reply(y(title, body)),
+
+                send: (text, mentions = []) =>
+                    sock.sendMessage(
+                        msg.from,
+                        {
+                            text,
+                            mentions: groupMentions.ids(mentions)
+                        },
+                        raw
+                            ? { quoted: raw }
+                            : undefined
+                    )
+            };
+
             return await handler(ctx);
 
         } catch (error: any) {
@@ -1144,15 +1236,11 @@ function cleanupGachaCache(now = Date.now()): void {
         }
     }
 
-    for (const [key, value] of rolls) {
-        if (value.expiresAt + 60000 < now) {
-            rolls.delete(key);
-        }
-    }
+    expireRolls.run(now - 60000);
 }
 
 const gachaCleanupTimer = setInterval(
-    cleanupGachaCache,
+    () => { if (db.isOpen) cleanupGachaCache(); },
     60000
 );
 
@@ -1270,7 +1358,8 @@ export async function handleGachaAccept(
     msg: any
 ): Promise<boolean> {
     const chatId = msg.from;
-    const key = `${chatId}:${msg.sender}`;
+    if (!pendingGiveAll.size && !pendingTrades.size) return false;
+    const key = `${chatId}:${gameIdentity(sock, chatId, msg.sender, msg.key?.participant)}`;
 
     const give = pendingGiveAll.get(key);
     const trade = pendingTrades.get(key);

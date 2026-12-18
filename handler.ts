@@ -8,10 +8,10 @@ import { commandMap, pluginData } from '#loader';
 import { findActivePrimarySocket, handoffPrimaryIfInactive } from './src/lib/botcontext.ts';
 import { isAntilinkEnabled, containsLink, containsWhatsappLink } from './src/lib/antilink.ts';
 import { getWelcomeConfig, sendWelcome, type WelcomeKind } from './src/lib/welcome.ts';
-import { handleGachaAccept, touchUser } from './src/lib/gacha.ts';
+import { handleGachaAccept, touchUser, getRoll } from './src/lib/gacha.ts';
 import { LRUCache } from 'lru-cache';
 import { isOwner as isOwnerPerm } from './src/lib/perms.ts';
-import { runWithBot, installBotIdentity, installMediaSendLimit, setMainSocket, trackBotConnection } from './src/lib/botcontext.ts';
+import { runWithBot, installBotIdentity, installMediaSendLimit, getMainSocket, setMainSocket, trackBotConnection } from './src/lib/botcontext.ts';
 import { findParticipant, userKey } from './src/lib/simple.ts';
 
 installBotIdentity();
@@ -27,7 +27,7 @@ const groupMetaCache = new LRUCache<string, { metadata: any; ts: number }>({
     ttl: metaTtlMs
 });
 
-const groupMetaFailures = new Map<string, number>();
+const groupMetaFailures = new LRUCache<string, number>({ max: 500, ttl: 60000 });
 const groupMetaRequests = new Map<string, Promise<any>>();
 
 function socketId(sock: object): number {
@@ -116,21 +116,11 @@ const stripMexOne = (num: string) =>
 const yae = (title: string, body: string) =>
     `${(global as any).namebot}\n\n🍓͜ᩧ𑂳ᰍ  ${title}\n\n🪷 ${body}\n\nꨄ︎ ${(global as any).nmcreador}`;
 
-const recentEvents = new Map<string, number>();
+const recentEvents = new LRUCache<string, true>({ max: 2000, ttl: 15000 });
 
-function isRecentEvent(key: string, windowMs = 15000): boolean {
-    const now = Date.now();
-
-    for (const [k, ts] of recentEvents) {
-        if (now - ts > windowMs) {
-            recentEvents.delete(k);
-        }
-    }
-
+function isRecentEvent(key: string): boolean {
     if (recentEvents.has(key)) return true;
-
-    recentEvents.set(key, now);
-
+    recentEvents.set(key, true);
     return false;
 }
 
@@ -244,14 +234,6 @@ async function getGroupMetadata(
 
             if (!rateLimited) {
                 console.error('[GROUP METADATA]:', error);
-            }
-
-            if (groupMetaFailures.size > 500) {
-                const oldest = groupMetaFailures.keys().next().value;
-
-                if (oldest) {
-                    groupMetaFailures.delete(oldest);
-                }
             }
         }
 
@@ -485,7 +467,8 @@ function extractCommandInfo(
         : null;
 }
 
-const lidMisses = new Map<string, number>();
+const lidMisses = new LRUCache<string, true>({ max: 2000, ttl: 15000 });
+const pendingIdentities = new LRUCache<string, Promise<void>>({ max: 1000, ttl: 30000 });
 
 const ownerLidLookups = new WeakMap<
     object,
@@ -554,15 +537,16 @@ async function learnSenderIdentity(
         const key = rawMsg?.key || {};
 
         learnLid((sock.user as any)?.lid, sock.user?.id);
-        learnLid(key.participant, key.participantAlt);
-        learnLid(key.participant, key.participantPn);
+        const participant = key.participant || rawMsg?.participant;
+        learnLid(participant, key.participantAlt);
+        learnLid(participant, key.participantPn);
         learnLid(key.remoteJid, key.remoteJidAlt);
 
         const chatId: string = key.remoteJid || '';
 
         const sender: string = decodeJid(
             chatId.endsWith('@g.us')
-                ? key.participant
+                ? participant
                 : key.remoteJid
         );
 
@@ -574,51 +558,42 @@ async function learnSenderIdentity(
 
         const cacheKey = `${socketId(sock)}:${sender}`;
 
-        const last = lidMisses.get(cacheKey) || 0;
-
-        if (Date.now() - last < 60000) return;
-
-        let phone: string | null | undefined;
-
-        try {
-            phone = await (sock as any)
-                .signalRepository
-                ?.lidMapping
-                ?.getPNForLID?.(sender);
-
-        } catch (error) {
-            console.error('[LID LOOKUP]:', error);
+        const main = getMainSocket();
+        if (main && main !== sock && decodeJid(main.user?.lid) === sender) {
+            learnLid(sender, main.user?.id);
+            if (UserJid(sock, chatId, sender).endsWith('@s.whatsapp.net')) return;
         }
+        if (lidMisses.has(cacheKey)) return;
+        const pending = pendingIdentities.get(cacheKey);
+        if (pending) return await pending;
 
-        if (
-            typeof phone === 'string' &&
-            decodeJid(phone).endsWith('@s.whatsapp.net')
-        ) {
-            learnLid(sender, decodeJid(phone));
-
-            lidMisses.delete(cacheKey);
-
-            return;
-        }
-
-        if (chatId.endsWith('@g.us')) {
-            await getGroupMetadata(sock, chatId);
-        }
-
-        if (!UserJid(sock, chatId, sender).endsWith('@s.whatsapp.net')) {
-            await learnOwnerLids(sock);
-        }
-
-        if (!UserJid(sock, chatId, sender).endsWith('@s.whatsapp.net')) {
-            lidMisses.set(cacheKey, Date.now());
-
-            if (lidMisses.size > 2000) {
-                lidMisses.delete(
-                    lidMisses.keys().next().value as string
-                );
+        const request = (async () => {
+            const sources = main && main !== sock ? [sock, main] : [sock];
+            for (const source of sources) {
+                try {
+                    const phone = decodeJid(await source.signalRepository?.lidMapping?.getPNForLID?.(sender));
+                    if (/^\d+@s\.whatsapp\.net$/.test(phone)) {
+                        learnLid(sender, phone);
+                        return;
+                    }
+                } catch (error) {
+                    console.error('[LID LOOKUP]:', error);
+                }
             }
+            if (chatId.endsWith('@g.us')) await getGroupMetadata(sock, chatId);
+            if (!UserJid(sock, chatId, sender).endsWith('@s.whatsapp.net')) {
+                await Promise.all(sources.map(learnOwnerLids));
+            }
+            if (!UserJid(sock, chatId, sender).endsWith('@s.whatsapp.net')) {
+                lidMisses.set(cacheKey, true);
+            }
+        })();
+        pendingIdentities.set(cacheKey, request);
+        try {
+            await request;
+        } finally {
+            if (pendingIdentities.peek(cacheKey) === request) pendingIdentities.delete(cacheKey);
         }
-
     } catch (error) {
         console.error('[SENDER IDENTITY]:', error);
     }
@@ -676,14 +651,17 @@ export function handler(sock: WASocket) {
         )
     );
 
-    on('lid-mapping.update', safelyRecord(rememberLidMapping));
+    on('lid-mapping.update', safelyRecord(mapping => {
+        learnLid(mapping?.lid, mapping?.pn);
+        rememberLidMapping(mapping);
+    }));
 
     on('messaging-history.set', recordHistory);
 
-    async function resolveGroupPrimary(
+    function resolveGroupPrimary(
         chatId: string
-    ): Promise<string> {
-        let primary = getPrimary(chatId);
+    ): string {
+        const primary = getPrimary(chatId);
 
         if (!primary || isPrimaryBot(sock, primary)) {
             return primary;
@@ -713,7 +691,7 @@ export function handler(sock: WASocket) {
 
             if (action !== 'add' && action !== 'remove') return;
 
-            const primary = await resolveGroupPrimary(chatId);
+            const primary = resolveGroupPrimary(chatId);
 
             if (primary && !isPrimaryBot(sock, primary)) return;
 
@@ -747,7 +725,7 @@ export function handler(sock: WASocket) {
             let members = 0;
 
             try {
-                const metadata = await sock.groupMetadata(chatId);
+                const metadata = await getGroupMetadata(sock, chatId);
 
                 subject = metadata?.subject || subject;
                 members = metadata?.participants?.length || 0;
@@ -866,7 +844,7 @@ export function handler(sock: WASocket) {
                 }
 
                 if (jid.endsWith('@g.us')) {
-                    const primary = await resolveGroupPrimary(jid);
+                    const primary = resolveGroupPrimary(jid);
 
                     if (primary && !isPrimaryBot(sock, primary)) {
                         continue;
@@ -964,7 +942,12 @@ export function handler(sock: WASocket) {
                     }
                 }
 
-                const parsed = extractCommandInfo(text);
+                const parsed = extractCommandInfo(text) || (
+                    msg.isGroup && text.toLowerCase() === 'c' && msg.quoted?.key?.id &&
+                    getRoll(msg.from, msg.quoted.key.id)
+                        ? { cleanCmd: 'c', usedPrefix: '' }
+                        : null
+                );
 
                 if (msg.isGroup) {
                     let restriction:
@@ -1189,6 +1172,7 @@ export function handler(sock: WASocket) {
                 }
 
                 if (msg.isGroup && participants.length) {
+                    msg.sender = UserJid(sock, msg.from, msg.sender);
                     msg.mentionedJid =
                         (msg.mentionedJid || []).map(
                             (jid: string, index: number) => {
