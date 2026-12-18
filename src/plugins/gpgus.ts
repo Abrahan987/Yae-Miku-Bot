@@ -7,6 +7,7 @@ export const description = 'Listar grupos y restringir o habilitar comandos por 
 export const owner = true;
 export const admin = false;
 export const botAdmin = false;
+export const needsGroupMetadata = false;
 
 const HELP = `🪷 Ejemplos:
 > .gpgus
@@ -31,18 +32,19 @@ function parseDuration(value: string): number | null {
     return Number.isSafeInteger(duration) && Date.now() + duration < 8.64e15 ? duration : null;
 }
 
-function isInviteLink(value: string): boolean {
-    return /^https?:\/\/chat\.whatsapp\.com\/[A-Za-z0-9_-]+\/?$/i.test(value);
-}
+const groupId = /^\d+(?:-\d+)?@g\.us$/;
+const inviteLink = /^https?:\/\/chat\.whatsapp\.com\/([A-Za-z0-9_-]+)\/?(?:[?#]\S*)?$/i;
 
 async function resolveGroupId(sock: any, value: string): Promise<string | null> {
-    if (value.endsWith('@g.us')) return value;
-    if (!isInviteLink(value)) return null;
-    if (typeof sock.groupGetInviteInfo !== 'function') return null;
-    const code = new URL(value).pathname.split('/').filter(Boolean).at(-1);
-    if (!code) return null;
-    const info = await sock.groupGetInviteInfo(code);
-    return typeof info?.id === 'string' && info.id.endsWith('@g.us') ? info.id : null;
+    if (groupId.test(value)) return value;
+    const code = inviteLink.exec(value)?.[1];
+    if (!code || typeof sock.groupGetInviteInfo !== 'function') return null;
+    try {
+        const info = await sock.groupGetInviteInfo(code);
+        return typeof info?.id === 'string' && groupId.test(info.id) ? info.id : null;
+    } catch {
+        return null;
+    }
 }
 
 function formatTime(untilTime: number): string {
@@ -113,20 +115,11 @@ export default async function (sock: any, msg: any, extra: any, _db: any, rawMsg
     if (releasing) args.shift();
 
     let target: string | null = msg.isGroup ? msg.from : null;
-    if (args[0] && (args[0].endsWith('@g.us') || isInviteLink(args[0]))) {
+    if (args[0] && (releasing || args[0].includes('@') || /^https?:/i.test(args[0]))) {
         target = await resolveGroupId(sock, args.shift()!);
     }
-    if (!target || !target.endsWith('@g.us')) {
+    if (!target || !groupId.test(target)) {
         return msg.reply(deco('𝙶𝙿𝙶𝚄𝚂', `No pude identificar el grupo. Usa el comando dentro del grupo o indica su ID/enlace.\n\n${HELP}`));
-    }
-    if (target !== msg.from) {
-        if (typeof sock.groupFetchAllParticipating !== 'function') {
-            return msg.reply(deco('𝙶𝙿𝙶𝚄𝚂', 'No puedo verificar los grupos de esta conexión ahora.'));
-        }
-        const groups = await sock.groupFetchAllParticipating();
-        if (!groups?.[target]) {
-            return msg.reply(deco('𝙶𝙿𝙶𝚄𝚂', 'Este bot no pertenece al grupo indicado. Usa .gpgus para ver sus grupos.'));
-        }
     }
 
     if (releasing) {

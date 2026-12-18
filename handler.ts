@@ -537,6 +537,10 @@ export function handler(sock: WASocket) {
                 }
 
                 const parsed = extractCommandInfo(text);
+                const runFn: any = parsed && (
+                    commandMap.get(parsed.cleanCmd) ||
+                    commandMap.get(`${parsed.usedPrefix}${parsed.cleanCmd}`)
+                );
                 if (msg.isGroup) {
                     let restriction: ReturnType<typeof getGroupRestriction> = null;
                     let restrictionCheckFailed = false;
@@ -551,7 +555,7 @@ export function handler(sock: WASocket) {
                         const ownerManagementCommand = parsed?.cleanCmd === 'gpgus' &&
                             isOwnerPerm(sock, msg, rawMsg);
                         if (!ownerManagementCommand) {
-                            if (parsed) {
+                            if (runFn) {
                                 const until = Number(restriction.until_time) > 0
                                     ? new Date(Number(restriction.until_time)).toLocaleString('es')
                                     : 'permanente';
@@ -574,10 +578,8 @@ export function handler(sock: WASocket) {
                     isSupportedDownloaderLink(parsed.cleanCmd, text)
                 );
                 if (await handleAntilink(sock, msg, rawMsg, text, allowDownloaderLink)) continue;
-                if (!parsed) continue;
+                if (!parsed || !runFn) continue;
                 const { cleanCmd, usedPrefix } = parsed;
-                const runFn: any = commandMap.get(cleanCmd) || commandMap.get(`${usedPrefix}${cleanCmd}`);
-                if (!runFn) continue;
 
                 if (msg.isGroup && cleanCmd !== 'bot') {
                     let muted = false;
