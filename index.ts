@@ -162,10 +162,17 @@ async function startBot() {
             mainReconnectTimer = undefined;
         }
 
+        if (firstStart) {
+            firstStart = false;
+            banner = startBanner();
+        }
+        banner?.step(0);
         await loadDB();
+        banner?.step(1);
         await loadPlugins();
         watchPlugins();
 
+        banner?.step(2);
         if (!fs.existsSync(sDir)) {
             fs.mkdirSync(sDir, { recursive: true });
         }
@@ -173,6 +180,7 @@ async function startBot() {
         let { state, saveCreds } =
             await useMultiFileAuthState(sDir);
 
+        banner?.step(3);
         let version: number[] = [];
         let versionError: unknown;
         let isLatestVersion = false;
@@ -189,6 +197,12 @@ async function startBot() {
         if (!isLatestVersion) {
             const baileysVersion = await fetchLatestBaileysVersion();
             version = baileysVersion.version;
+        }
+
+        banner?.stop(true);
+        banner = undefined;
+
+        if (!isLatestVersion) {
             const detail = versionError ? ` Detalle: ${String(versionError)}.` : '';
 
             console.warn(
@@ -536,6 +550,8 @@ ${rosa}─────── ❀ ───────${reset}
             );
         }
     } catch (err) {
+        banner?.stop(false);
+        banner = undefined;
         console.error(
             `\n${rojo}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${reset}`
         );
@@ -591,6 +607,8 @@ const filterNoise = (
         return true;
     }
 
+    const clear = banner?.erase();
+    if (clear) originalStdoutWrite(clear);
     return originalStdoutWrite(
         chunk,
         encoding,
@@ -631,6 +649,8 @@ process.stderr.write = (
         return true;
     }
 
+    const clear = banner?.erase();
+    if (clear) originalStdoutWrite(clear);
     return originalStderrWrite(
         chunk,
         encoding,
@@ -654,36 +674,111 @@ process.on('unhandledRejection', (reason) => {
     console.error(reason);
 });
 
-async function showBanner() {
-    try {
-        const { default: cfonts } =
-            await import('cfonts');
+const logo = [
+    ['█   █', '▄███▄', '█▀▀▀▀', '█   █', '▀▀█▀▀', '█   █', '█   █', '█   █', '▄███▄'],
+    ['▀█ █▀', '█   █', '█    ', '██▄██', '  █  ', '█ ▄█▀', '█   █', '█   █', '    █'],
+    ['  █  ', '█▀▀▀█', '█▀▀▀ ', '█ ▀ █', '  █  ', '██▀  ', '█   █', '▀█ █▀', ' ▄██▀'],
+    ['  █  ', '█   █', '█    ', '█   █', '  █  ', '█ ▀█▄', '█   █', ' █▄█ ', '█▀   '],
+    ['  █  ', '█   █', '▀▀▀▀▀', '█   █', '▄▄█▄▄', '█   █', '▀███▀', '  ▀  ', '▀▀▀▀▀']
+];
 
-        cfonts.say('YAE MIKU', {
-            font: 'simple',
-            align: 'center',
-            gradient: ['#ffb6da', '#dcb4ff'],
-            transitionGradient: true,
-            space: false
-        });
+const startupSteps = ['Base de datos', 'Plugins', 'Sesión', 'WhatsApp Web'];
+const output = process.stdout;
+const animated = Boolean(output.isTTY && output.columns >= 22 && output.rows >= 3 && process.env.TERM !== 'dumb' &&
+    !('NO_COLOR' in process.env) && process.env.YAE_ANIMATION !== 'off');
+let firstStart = true;
 
-        cfonts.say('BY ABRAHAN-M', {
-            font: 'console',
-            align: 'center',
-            gradient: ['#dcb4ff', '#ffb6da'],
-            space: false
-        });
+function startBanner() {
+    const started = performance.now();
+    let stage = 0;
+    let timer: NodeJS.Timeout | undefined;
+    let drawn = 0;
+    let width = 0;
+    const colors = ['255;126;187', '255;151;201', '255;182;218', '245;181;242',
+        '230;174;255', '207;169;255', '186;165;255', '153;213;255', '137;238;237'];
+    const ink = colors.map(rgb => `\x1b[38;2;${rgb}m`);
+    const white = '\x1b[1;97m';
+    const muted = '\x1b[38;2;144;133;171m';
 
-        console.log('');
-    } catch {
-        console.log(
-            `\n${rosa}  YAE MIKU${reset}\n` +
-            `${lila}  BY ABRAHAN-M${reset}\n`
-        );
+    function erase() {
+        if (!drawn) return '';
+        const up = drawn - 1;
+        drawn = 0;
+        // After a resize, old lines may have wrapped. Never move over earlier logs.
+        if (width !== output.columns || output.rows <= up) return '\n';
+        return '\r' + (up ? `\x1b[${up}A` : '') + '\x1b[0J';
     }
+
+    function frame(done = false) {
+        const elapsed = performance.now() - started;
+        const tick = Math.floor(elapsed / 80);
+        const clear = erase();
+        width = output.columns || 80;
+        const wide = width >= 60 && output.rows >= 11;
+        const span = wide ? 57 : Math.min(36, width - 1);
+        const pad = ' '.repeat(Math.max(0, Math.floor((width - span) / 2)));
+        const lines: string[] = [];
+        if (wide) {
+            const sweep = (tick % 18) * 0.8 - 0.5;
+            for (const [y, row] of logo.entries()) {
+                lines.push(row.map((glyph, x) => {
+                    const gap = x === 0 ? '' : x === 3 || x === 7 ? '   ' : ' ';
+                    const shine = !done && Math.abs(x + y * 0.32 - sweep) < 0.85;
+                    return gap + (shine ? white : ink[x]) + glyph + reset;
+                }).join(''));
+            }
+            lines.push('');
+            lines.push(`${muted}─────────────────  ${rosa}✦  ${lila}BY ABRAHAN-M  ${rosa}✦${muted}  ─────────────────`);
+            lines.push('');
+        } else if (output.rows >= 4 && width >= 30) {
+            lines.push(`${rosa}YAE MIKU ${ink[8]}V2   ${lila}✦  BY ABRAHAN-M`);
+        }
+        const label = done ? 'Carga completa' : startupSteps[stage];
+        const count = done ? startupSteps.length : stage;
+        const time = (elapsed / 1000).toFixed(1) + ' s';
+        const marker = done ? '✓' : '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[tick % 10];
+        if (wide) {
+            const bar = startupSteps.map((_, i) => {
+                if (i < count) return ink[i * 2] + '━━━━━';
+                if (i > count) return muted + '─────';
+                const pos = 4 - Math.abs(tick % 8 - 4);
+                return muted + '─'.repeat(pos) + white + '◆' + reset + muted + '─'.repeat(4 - pos);
+            }).join(' ');
+            lines.push(`${bar}   ${ink[8]}${marker}  ${lila}${label.padEnd(19)}${muted}${time.padStart(9)}`);
+        } else {
+            lines.push(`${rosa}${marker} ${lila}${label.slice(0, Math.max(0, width - 4))}`);
+        }
+        drawn = lines.length;
+        originalStdoutWrite(clear + lines.map(line => pad + line + reset).join('\n'));
+    }
+
+    function step(index: number) {
+        stage = index;
+        if (!animated) return;
+        frame();
+        timer ??= setInterval(() => {
+            if (!output.writableNeedDrain) frame();
+        }, 80).unref();
+    }
+
+    function stop(success: boolean) {
+        clearInterval(timer);
+        timer = undefined;
+        if (!animated) return;
+        if (success) {
+            frame(true);
+            originalStdoutWrite('\n\n');
+        } else {
+            originalStdoutWrite(erase());
+        }
+        drawn = 0;
+    }
+
+    if (!animated) originalStdoutWrite('\n  YAE MIKU V2  ✦  BY ABRAHAN-M\n');
+    return { step, stop, erase };
 }
 
-await showBanner();
+let banner: ReturnType<typeof startBanner> | undefined;
 
 startBot().catch((err) => {
     console.error(
