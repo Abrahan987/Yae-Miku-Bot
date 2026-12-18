@@ -1,16 +1,34 @@
 import fs, { promises as fsPromises } from 'fs';
 import path, { join, dirname } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
+import { createHash } from 'node:crypto';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
+const __dirname = dirname(fileURLToPath(import.meta.url));
+
+type PluginData = {
+    commands: string[];
+    category: string;
+    description: string;
+};
+
+type PluginEntry = {
+    hash: string;
+    handler: Function | null;
+    commands: string[];
+    menu: Map<string, PluginData>;
+};
 
 export const commandMap = new Map<string, Function>();
+export const pluginData = new Map<string, PluginData>();
 
-export const pluginData = new Map<string, { commands: string[]; category: string; description: string }>();
+let loaded = new Map<string, PluginEntry>();
+const staged = new Map<string, PluginEntry>();
+
 let pluginWatcher: fs.FSWatcher | undefined;
 let activeLoad: Promise<void> | undefined;
 let reloadRequested = false;
+let revision = 0;
+let lastConflicts = '';
 
 export async function loadPlugins(dir = '../plugins') {
     if (activeLoad) {
@@ -33,88 +51,312 @@ export async function loadPlugins(dir = '../plugins') {
     }
 }
 
-async function loadPluginSnapshot(dir: string): Promise<void> {
-    const cmdDir = path.resolve(__dirname, dir);
-    if (!fs.existsSync(cmdDir)) return;
+async function getAllFiles(directory: string): Promise<string[]> {
+    const entries = await fsPromises.readdir(directory, {
+        withFileTypes: true
+    });
 
-    async function getAllFiles(directory: string): Promise<string[]> {
-        const entries = await fsPromises.readdir(directory, { withFileTypes: true });
-        const files = await Promise.all(entries.map(e => {
-            const res = join(directory, e.name);
-            return e.isDirectory() ? getAllFiles(res) : Promise.resolve([res]);
-        }));
-        return files.flat();
+    const files = await Promise.all(
+        entries.map(entry => {
+            const file = join(directory, entry.name);
+
+            return entry.isDirectory()
+                ? getAllFiles(file)
+                : Promise.resolve([file]);
+        })
+    );
+
+    return files.flat();
+}
+
+async function getHash(file: string): Promise<string> {
+    return createHash('sha256')
+        .update(await fsPromises.readFile(file))
+        .digest('hex');
+}
+
+async function readPlugin(file: string): Promise<PluginEntry> {
+    const hash = await getHash(file);
+    const previous = loaded.get(file);
+
+    if (previous?.hash === hash) {
+        return previous;
     }
 
+    const candidate = staged.get(file);
+
+    if (candidate?.hash === hash) {
+        return candidate;
+    }
+
+    const fileUrl = pathToFileURL(file).href;
+
+    const mod = await import(
+        `${fileUrl}?update=${++revision}`
+    );
+
+    if (await getHash(file) !== hash) {
+        throw new Error('El plugin cambió durante la carga.');
+    }
+
+    const handler: any =
+        mod.default?.default ||
+        mod.default ||
+        mod.run;
+
+    const menu = new Map<string, PluginData>();
+
+    const entry: PluginEntry = {
+        hash,
+        handler: null,
+        commands: [],
+        menu
+    };
+
+    if (typeof handler === 'function') {
+        const cmds =
+            mod.command ||
+            mod.cmd ||
+            mod.alias ||
+            mod.default?.command ||
+            [];
+
+        const list = Array.isArray(cmds)
+            ? cmds
+            : [cmds];
+
+        const commands = list
+            .filter(Boolean)
+            .map((cmd: any) => String(cmd).toLowerCase());
+
+        const category = String(
+            mod.category ||
+            mod.default?.category ||
+            'misc'
+        ).toLowerCase();
+
+        const description = String(
+            mod.description ||
+            mod.desc ||
+            mod.default?.description ||
+            'Sin descripción'
+        );
+
+        handler.plugin = {
+            admin: Boolean(
+                mod.admin ??
+                mod.default?.admin
+            ),
+
+            botAdmin: Boolean(
+                mod.botAdmin ??
+                mod.botadmin ??
+                mod.default?.botAdmin ??
+                mod.default?.botadmin
+            ),
+
+            owner: Boolean(
+                mod.owner ??
+                mod.isOwner ??
+                mod.default?.owner ??
+                mod.default?.isOwner
+            ),
+
+            needsGroupMetadata:
+                mod.needsGroupMetadata !== false
+        };
+
+        entry.handler = handler;
+        entry.commands = commands;
+
+        if (Array.isArray(mod.menu) && mod.menu.length) {
+            mod.menu.forEach((item: any, i: number) => {
+                const entryCmds = (item.command || [])
+                    .filter(Boolean)
+                    .map((cmd: any) =>
+                        String(cmd).toLowerCase()
+                    );
+
+                if (!entryCmds.length) return;
+
+                menu.set(`${file}#${i}`, {
+                    commands: entryCmds,
+                    category,
+                    description: String(
+                        item.description || description
+                    )
+                });
+            });
+
+        } else if (commands.length) {
+            menu.set(file, {
+                commands,
+                category,
+                description
+            });
+        }
+    }
+
+    staged.set(file, entry);
+
+    return entry;
+}
+
+async function loadPluginSnapshot(dir: string): Promise<void> {
+    const cmdDir = path.resolve(__dirname, dir);
+
+    if (!fs.existsSync(cmdDir)) return;
+
     try {
-        const allFiles = (await getAllFiles(cmdDir)).sort();
-        const files = allFiles.filter(f => (f.endsWith('.ts') || f.endsWith('.js')) && !f.endsWith('.d.ts'));
-        const ts = Date.now();
-        const nextCommands = new Map<string, Function>();
-        const nextPluginData = new Map<string, { commands: string[]; category: string; description: string }>();
+        const files = (await getAllFiles(cmdDir))
+            .sort()
+            .filter(file =>
+                (
+                    file.endsWith('.ts') ||
+                    file.endsWith('.js')
+                ) &&
+                !file.endsWith('.d.ts')
+            );
+
+        const fileSet = new Set(files);
+
+        for (const file of staged.keys()) {
+            if (!fileSet.has(file)) {
+                staged.delete(file);
+            }
+        }
+
+        const results = await Promise.allSettled(
+            files.map(readPlugin)
+        );
+
         let failed = false;
 
-        await Promise.all(files.map(async fullPath => {
-            try {
-                const fileUrl = pathToFileURL(fullPath).href;
-                const cmdModule = await import(`${fileUrl}?update=${ts}`);
-                const handlerFn: any = cmdModule.default?.default || cmdModule.default || cmdModule.run;
-                if (typeof handlerFn !== 'function') return;
+        const nextLoaded = new Map<string, PluginEntry>();
 
-                const cmds = cmdModule.command || cmdModule.cmd || cmdModule.alias || cmdModule.default?.command || [];
-                const commandList = Array.isArray(cmds) ? cmds : [cmds];
-                const category = cmdModule.category || cmdModule.default?.category || 'misc';
-                const description = cmdModule.description || cmdModule.desc || cmdModule.default?.description || 'Sin descripción';
-                const commands = commandList.filter(Boolean).map((cmd: any) => String(cmd).toLowerCase());
+        results.forEach((result, i) => {
+            if (result.status === 'fulfilled') {
+                nextLoaded.set(files[i], result.value);
 
-                // El handler usa estos metadatos para bloquear comandos de admin, bot-admin u owner.
-                handlerFn.plugin = {
-                    admin: Boolean(cmdModule.admin ?? cmdModule.default?.admin),
-                    botAdmin: Boolean(cmdModule.botAdmin ?? cmdModule.botadmin ?? cmdModule.default?.botAdmin ?? cmdModule.default?.botadmin),
-                    owner: Boolean(cmdModule.owner ?? cmdModule.isOwner ?? cmdModule.default?.owner ?? cmdModule.default?.isOwner),
-                    needsGroupMetadata: cmdModule.needsGroupMetadata !== false
-                };
-
-                for (const cmd of commands) nextCommands.set(cmd, handlerFn);
-
-                const menuEntries: { command: string[]; description: string }[] | undefined = Array.isArray(cmdModule.menu) ? cmdModule.menu : undefined;
-                if (menuEntries?.length) {
-                    menuEntries.forEach((entry, i) => {
-                        const entryCmds = (entry.command || []).filter(Boolean).map((c: any) => String(c).toLowerCase());
-                        if (!entryCmds.length) return;
-                        nextPluginData.set(`${fullPath}#${i}`, { commands: entryCmds, category: String(category).toLowerCase(), description: String(entry.description || description) });
-                    });
-                } else if (commands.length) {
-                    nextPluginData.set(fullPath, { commands, category: String(category).toLowerCase(), description: String(description) });
-                }
-            } catch (error) {
+            } else {
                 failed = true;
-                console.error('\x1b[38;2;255;182;218m[ PLUGIN ] Error:\x1b[0m', fullPath, error);
+
+                console.error(
+                    '\x1b[38;2;255;182;218m[ PLUGIN ] Error:\x1b[0m',
+                    files[i],
+                    result.reason
+                );
             }
-        }));
+        });
 
         if (failed) {
-            console.error('\x1b[38;2;255;182;218m[ PLUGIN ] Se conserva la última carga válida.\x1b[0m');
+            console.error(
+                '\x1b[38;2;255;182;218m[ PLUGIN ] Se conserva la última carga válida.\x1b[0m'
+            );
+
             return;
         }
 
+        const nextCommands = new Map<string, Function>();
+        const nextMenu = new Map<string, PluginData>();
+        const owners = new Map<string, string>();
+        const conflicts: string[] = [];
+
+        for (const [file, entry] of nextLoaded) {
+            if (entry.handler) {
+                for (const cmd of new Set(entry.commands)) {
+                    const previous = owners.get(cmd);
+
+                    if (previous) {
+                        conflicts.push(
+                            `${cmd}: ${path.relative(cmdDir, previous)} -> ${path.relative(cmdDir, file)}`
+                        );
+                    }
+
+                    owners.set(cmd, file);
+                    nextCommands.set(cmd, entry.handler);
+                }
+            }
+
+            for (const [key, data] of entry.menu) {
+                nextMenu.set(key, data);
+            }
+        }
+
+        const conflictText = conflicts.join('\n');
+
+        if (conflictText !== lastConflicts) {
+            if (conflictText) {
+                console.warn(
+                    '[ PLUGIN ] Alias duplicados (último archivo en orden alfabético activo):\n' +
+                    conflictText
+                );
+            }
+
+            lastConflicts = conflictText;
+        }
+
+        const changed = [...nextLoaded].filter(
+            ([file, entry]) => loaded.get(file) !== entry
+        ).length;
+
+        const removed = [...loaded.keys()].filter(
+            file => !nextLoaded.has(file)
+        ).length;
+
         commandMap.clear();
         pluginData.clear();
-        for (const [command, handler] of nextCommands) commandMap.set(command, handler);
-        for (const [key, data] of nextPluginData) pluginData.set(key, data);
-    } catch (e) {
-        console.error('\x1b[38;2;255;182;218m[ ERROR ] Error al cargar plugins:\x1b[0m', e);
+
+        for (const [cmd, handler] of nextCommands) {
+            commandMap.set(cmd, handler);
+        }
+
+        for (const [key, data] of nextMenu) {
+            pluginData.set(key, data);
+        }
+
+        loaded = nextLoaded;
+
+        staged.clear();
+
+        if (changed || removed) {
+            console.log(
+                `[ PLUGIN ] ${changed} cargados/actualizados, ${removed} eliminados, ${commandMap.size} comandos.`
+            );
+        }
+
+    } catch (error) {
+        console.error(
+            '\x1b[38;2;255;182;218m[ ERROR ] Error al cargar plugins:\x1b[0m',
+            error
+        );
     }
 }
 
 export function watchPlugins(dir = '../plugins') {
     const pluginsPath = path.resolve(__dirname, dir);
-    if (!fs.existsSync(pluginsPath) || pluginWatcher) return;
+
+    if (!fs.existsSync(pluginsPath) || pluginWatcher) {
+        return;
+    }
+
     let timer: NodeJS.Timeout;
-    pluginWatcher = fs.watch(pluginsPath, { recursive: true }, (_, filename) => {
-        if (filename && (filename.endsWith('.ts') || filename.endsWith('.js'))) {
-            clearTimeout(timer);
-            timer = setTimeout(() => { loadPlugins(dir).catch(() => {}); }, 300);
+
+    pluginWatcher = fs.watch(
+        pluginsPath,
+        { recursive: true },
+        (_, filename) => {
+            if (
+                !filename ||
+                filename.endsWith('.ts') ||
+                filename.endsWith('.js')
+            ) {
+                clearTimeout(timer);
+
+                timer = setTimeout(() => {
+                    loadPlugins(dir).catch(() => {});
+                }, 300);
+            }
         }
-    });
+    );
 }
