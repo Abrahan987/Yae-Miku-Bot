@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { createWriteStream, promises as fs } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -150,27 +151,8 @@ async function saveAudioResponse(response: any, file: string, source: string) {
         type.includes('json') ||
         type.includes('html')
     ) {
-        let body = ''
-
-        for await (const chunk of response.data) {
-            body += chunk.toString()
-
-            if (body.length >= 4096) break
-        }
         response.data.destroy()
-
-        let error = `${source} HTTP ${response.status}`
-
-        try {
-            const json = JSON.parse(body)
-            error = json.error || json.message || error
-        } catch {
-            if (type.includes('html')) {
-                error = `${source} devolvió HTML en lugar de audio`
-            }
-        }
-
-        throw new Error(error)
+        throw new Error(`${source} HTTP ${response.status}: respuesta sin audio`)
     }
 
     const length = Number(response.headers['content-length'] || 0)
@@ -316,34 +298,67 @@ async function downloadY2metaAudio(videoId: string, file: string) {
     return saveAudioResponse(response, file, 'Y2meta')
 }
 
+let localDownloads = 0
+let retryScraperAt = 0
+
+async function downloadLocal(url: string, file: string) {
+    const signal = AbortSignal.timeout(TRANSFER_TIMEOUT)
+    const child = spawn(process.env.YAE_YTDLP || 'yt-dlp', [
+        '--ignore-config', '--no-playlist', '--no-progress', '--no-warnings',
+        '--js-runtimes', 'node', '--socket-timeout', '12', '--retries', '1',
+        '--fragment-retries', '1', '--abort-on-unavailable-fragments',
+        '--max-filesize', String(MAX_AUDIO_BYTES), '-f', 'bestaudio[ext=m4a]/bestaudio',
+        '-o', '-', '--', url
+    ], { shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], signal })
+    const closed = new Promise<void>((resolve, reject) => {
+        child.once('error', reject)
+        child.once('close', code => code === 0 ? resolve() : reject(new Error('yt-dlp sin audio')))
+    })
+    // Wait for the stream to close before allowing another provider to reuse this path.
+    const copy = saveAudioStream(child.stdout, file, 'yt-dlp', undefined, undefined, 0, signal)
+    const [status, result] = await Promise.allSettled([
+        closed, copy.catch(error => { child.kill(); throw error })
+    ])
+    if (status.status === 'rejected') throw status.reason
+    if (result.status === 'rejected') throw result.reason
+    return result.value
+}
+
 async function downloadWithFallback(videoId: string): Promise<CachedAudio> {
     const file = join(tmpdir(), `${randomUUID()}.audio`)
-    const videoUrl = `https://www.youtube.com/watch?v=${videoId}`
-    let audio: Awaited<ReturnType<typeof downloadFromYouTube>>
+    const url = `https://www.youtube.com/watch?v=${videoId}`
+    type Audio = Awaited<ReturnType<typeof downloadFromYouTube>>
+    const providers: Array<[string, () => Promise<Audio>]> = []
+    if (process.env.YAE_YTDLP !== 'off' && localDownloads < 2) {
+        providers.push(['yt-dlp', async () => {
+            localDownloads++
+            try { return await downloadLocal(url, file) }
+            finally { localDownloads-- }
+        }])
+    }
+    if (Date.now() >= retryScraperAt) {
+        providers.push(['YouTube', () => downloadFromYouTube(videoId, file)])
+    }
+    providers.push(['Stellar', () => downloadFromStellar(url, file)],
+        ['Y2meta', () => downloadY2metaAudio(videoId, file)])
 
     try {
-        console.log(`[PLAY] Extrayendo audio directamente de YouTube: ${videoId}`)
-        audio = await downloadFromYouTube(videoId, file)
-    } catch (scraperError: any) {
-        console.error('[PLAY] Extracción directa falló; usando Stellar de respaldo:', scraperError.message)
-
-        try {
-            audio = await downloadFromStellar(videoUrl, file)
-        } catch (stellarError: any) {
-            console.error('[PLAY] Stellar falló; usando Y2meta de respaldo:', stellarError.message)
-
+        let audio: Audio | undefined
+        for (const [name, download] of providers) {
+            const start = performance.now()
             try {
-                audio = await downloadY2metaAudio(videoId, file)
-            } catch (y2metaError: any) {
-                await fs.unlink(file).catch(() => {})
-                throw new Error(
-                    `YouTube: ${scraperError.message}; Stellar: ${stellarError.message}; Y2meta: ${y2metaError.message}`
-                )
+                audio = await download()
+                console.log(`[PLAY] ${name} OK | ${Math.round(performance.now() - start)} ms`)
+                break
+            } catch (error: any) {
+                const parse = name === 'YouTube' && /parsing watch\.html/i.test(error?.message)
+                if (parse) retryScraperAt = Date.now() + 300000
+                const reason = parse ? 'watch.html incompatible, pausa 5 min'
+                    : error?.code === 'ENOENT' ? 'no instalado' : error?.code || 'sin audio válido'
+                console.warn(`[PLAY] ${name}: ${reason} | ${Math.round(performance.now() - start)} ms`)
             }
         }
-    }
-
-    try {
+        if (!audio) throw new Error('Ningún proveedor entregó audio válido')
         return await playAudioCache.store(videoId, file, audio.mimetype, audio.extension)
     } catch (error) {
         await fs.unlink(file).catch(() => {})
@@ -393,7 +408,7 @@ async function searchYouTube(query: string) {
     }
 
     const html = await response.text()
-    const match = html.match(/var ytInitialData\s*=\s*(\{.+?\});<\/script>/s)
+    const match = html.match(/(?:\bytInitialData|window\[['"]ytInitialData['"]\])\s*=\s*(\{.+?\})\s*;?\s*<\/script>/s)
 
     if (!match) {
         throw new Error('No se pudo leer la página de resultados de YouTube')
@@ -457,7 +472,7 @@ export default async function (
         )
     }
 
-    const key = `${msg.from}:${msg.sender}:${text.toLowerCase()}`
+    const key = `${msg.from}:${msg.sender}:${getVideoId(text) || text.toLowerCase()}`
 
     if (processing.has(key)) {
         return msg.reply('🍥 Esta descarga ya está en proceso.')

@@ -9,6 +9,7 @@ import ytdl from '@distube/ytdl-core'
 import { loadPlugins, commandMap } from '../src/lib/loader.ts'
 import inter from '../src/plugins/inter.ts'
 
+process.env.YAE_YTDLP = 'off'
 const dir = await mkdtemp(join(tmpdir(), 'yae-test-'))
 const previous = process.cwd()
 const oldTmp = process.env.TMPDIR
@@ -151,4 +152,57 @@ test('play rechaza el audio sobredimensionado y usa el siguiente proveedor', asy
     assert.equal(large.destroyed, true)
     assert.equal(get.mock.callCount(), 2)
     assert.equal(sent[1].mimetype, 'audio/mpeg')
+})
+
+test('play usa el audio local y entiende window["ytInitialData"] sin llamar a proveedores externos', { skip: process.platform === 'win32' }, async t => {
+    const { default: play } = await import('../src/plugins/play.ts')
+    const executable = join(dir, 'yt-dlp-test')
+    await writeFile(executable, `#!/usr/bin/env node
+const args = process.argv.slice(2)
+if (args.at(-1) !== 'https://www.youtube.com/watch?v=abc12345680' || !args.includes('--ignore-config')) process.exit(1)
+process.stdout.write(Buffer.concat([Buffer.from('0000ftypM4A '),Buffer.alloc(2048)]))
+`, { mode: 0o700 })
+    process.env.YAE_YTDLP = executable
+    t.after(() => { process.env.YAE_YTDLP = 'off' })
+    const videoRenderer = { videoId: 'abc12345680', lengthText: {simpleText: '3:00'} }
+    const contents = [{itemSectionRenderer: {contents: [{videoRenderer}]}}]
+    const data = {contents: {twoColumnSearchResultsRenderer: {primaryContents: {sectionListRenderer: {contents}}}}}
+    t.mock.method(global, 'fetch', async () => new Response('<script>window["ytInitialData"] = ' + JSON.stringify(data) + ' ;  </script>'))
+    const api = t.mock.method(axios, 'get', async () => { throw Error('unexpected API') })
+    const scraper = t.mock.method(ytdl, 'getInfo', async () => { throw Error('unexpected scraper') })
+    const sent = []
+    await play({ sendMessage: async (_, body) => sent.push(body) }, { from: '1@g.us', sender }, { args: ['local'] })
+    assert.equal(sent[1].mimetype, 'audio/mp4')
+    assert.equal(api.mock.callCount(), 0)
+    assert.equal(scraper.mock.callCount(), 0)
+})
+
+test('play sin yt-dlp conserva los respaldos y pausa el extractor si falla watch.html', async t => {
+    const { default: play } = await import('../src/plugins/play.ts')
+    process.env.YAE_YTDLP = join(dir, 'no-existe')
+    t.after(() => { process.env.YAE_YTDLP = 'off' })
+    for (const name of ['error', 'warn', 'log']) t.mock.method(console, name, () => {})
+    t.mock.method(global, 'fetch', async url => {
+        if (url.includes('/sanity/key')) return Response.json({key: 'test'})
+        if (url.endsWith('/converter')) return Response.json({url:'https://example.invalid/audio'})
+        return new Response('sin resultados')
+    })
+    const scraper = t.mock.method(ytdl, 'getInfo', async () => { throw Error('Error when parsing watch.html') })
+    const calls = []
+    t.mock.method(axios, 'get', async url => {
+        if (url.endsWith('/search')) return {status: 200, data: {status: true, result: []}}
+        calls.push(url)
+        if (url.endsWith('/youtube')) return {status: 500, headers: { 'content-type': 'application/json' },
+            data: Readable.from(['{}'])}
+        return {status: 200, headers: { 'content-type': 'audio/mpeg' },
+            data: Readable.from([Buffer.from('ID3'), Buffer.alloc(2048)])}
+    })
+    const sent = []
+    for (const id of ['SaNQiEH6JO4', 'abc12345681']) {
+        await play({ sendMessage: async (_, body) => sent.push(body) }, { from: '1@g.us', sender },
+            { args: ['https://youtu.be/' + id] })
+    }
+    assert.equal(sent.filter(m => m.audio).length, 2)
+    assert.equal(scraper.mock.callCount(), 1)
+    assert.deepEqual(calls.slice(0,2), ['https://stellarwa.xyz/youtube', 'https://example.invalid/audio'])
 })
