@@ -2,14 +2,11 @@ import axios from 'axios'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { createWriteStream, promises as fs } from 'node:fs'
-import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { playAudioCache, type CachedAudio } from '../lib/play_cache.ts'
-
-const ytdl = createRequire(import.meta.url)('@distube/ytdl-core') as typeof import('@distube/ytdl-core')
 
 export const command = ['play', 'mp3', 'ytmp3', 'ytaudio', 'playaudio']
 export const category = 'descargas'
@@ -184,44 +181,6 @@ async function downloadFromStellar(url: string, file: string) {
     return saveAudioResponse(response, file, 'Stellar')
 }
 
-async function downloadFromYouTube(videoId: string, file: string) {
-    const url = `https://www.youtube.com/watch?v=${videoId}`
-    const signal = AbortSignal.timeout(TRANSFER_TIMEOUT)
-    const info = await ytdl.getInfo(url, {
-        lang: 'es',
-        requestOptions: {
-            signal: AbortSignal.timeout(20000),
-            headers: {
-                'User-Agent': headers['User-Agent']
-            }
-        }
-    })
-    const format = ytdl.chooseFormat(info.formats, {
-        quality: 'highestaudio',
-        filter: 'audioonly'
-    })
-
-    if (!format.hasAudio) throw new Error('YouTube no ofreció una pista de audio')
-
-    const [mime] = format.mimeType.split(';')
-    const extension = format.container === 'mp4' ? 'm4a' : format.container
-    const stream = ytdl.downloadFromInfo(info, {
-        format,
-        highWaterMark: 1024 * 1024,
-        dlChunkSize: 10 * 1024 * 1024
-    })
-
-    return saveAudioStream(
-        stream,
-        file,
-        'Scraper YouTube',
-        mime || undefined,
-        extension,
-        Number(format.contentLength) || 0,
-        signal
-    )
-}
-
 async function getY2metaAudioUrl(videoId: string) {
     const keyResponse = await fetch(
         `${Y2META_API}/sanity/key?id=${encodeURIComponent(videoId)}`,
@@ -299,7 +258,6 @@ async function downloadY2metaAudio(videoId: string, file: string) {
 }
 
 let localDownloads = 0
-let retryScraperAt = 0
 
 async function downloadLocal(url: string, file: string) {
     const signal = AbortSignal.timeout(TRANSFER_TIMEOUT)
@@ -327,7 +285,7 @@ async function downloadLocal(url: string, file: string) {
 async function downloadWithFallback(videoId: string): Promise<CachedAudio> {
     const file = join(tmpdir(), `${randomUUID()}.audio`)
     const url = `https://www.youtube.com/watch?v=${videoId}`
-    type Audio = Awaited<ReturnType<typeof downloadFromYouTube>>
+    type Audio = Awaited<ReturnType<typeof saveAudioStream>>
     const providers: Array<[string, () => Promise<Audio>]> = []
     if (process.env.YAE_YTDLP !== 'off' && localDownloads < 2) {
         providers.push(['yt-dlp', async () => {
@@ -335,9 +293,6 @@ async function downloadWithFallback(videoId: string): Promise<CachedAudio> {
             try { return await downloadLocal(url, file) }
             finally { localDownloads-- }
         }])
-    }
-    if (Date.now() >= retryScraperAt) {
-        providers.push(['YouTube', () => downloadFromYouTube(videoId, file)])
     }
     providers.push(['Stellar', () => downloadFromStellar(url, file)],
         ['Y2meta', () => downloadY2metaAudio(videoId, file)])
@@ -351,10 +306,7 @@ async function downloadWithFallback(videoId: string): Promise<CachedAudio> {
                 console.log(`[PLAY] ${name} OK | ${Math.round(performance.now() - start)} ms`)
                 break
             } catch (error: any) {
-                const parse = name === 'YouTube' && /parsing watch\.html/i.test(error?.message)
-                if (parse) retryScraperAt = Date.now() + 300000
-                const reason = parse ? 'watch.html incompatible, pausa 5 min'
-                    : error?.code === 'ENOENT' ? 'no instalado' : error?.code || 'sin audio válido'
+                const reason = error?.code === 'ENOENT' ? 'no instalado' : error?.code || 'sin audio válido'
                 console.warn(`[PLAY] ${name}: ${reason} | ${Math.round(performance.now() - start)} ms`)
             }
         }
