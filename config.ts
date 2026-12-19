@@ -1,9 +1,9 @@
 import { watchFile, unwatchFile } from 'fs';
 import { fileURLToPath } from 'url';
 
-global.owner = '573002047987';
-global.nmcreador = '𝞯𝞯🪷 𝐀𝐁𝐑𝐀𝐇𝐀𝐍-𝐌 ˙';
-global.namebot = '𖫨𖫨🪷  𝐘𝐀𝐄 𝐌𝐈𝐊𝐔 𝗕𝗢𝗧˙ᰨᰍ';
+global.owner = '573164284907';
+global.nmcreador = 'ꨄ︎ ꧁༺ 𝓐𝓷𝔂𝓲 𝓔𝓵𝓲𝓽𝓮 ༻꧂ ˙';
+global.namebot = '୨୧ 𝑴𝒂𝒓𝒊𝒏 𝑲𝒊𝒕𝒂𝒈𝒂𝒘𝒂 ୨୧˙';
 global.prefix = ['.', '#'];
 global.banner = 'https://files.catbox.moe/zm2b0f.mp4';
 global.icono = 'https://raw.githubusercontent.com/IrokzDal/data/main/1789776770221.jpeg';
