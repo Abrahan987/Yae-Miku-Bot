@@ -137,13 +137,13 @@ export function resolveBotName(sock: any, fallback: string): string {
 }
 
 type BannerType = 'image' | 'video';
-type Banner = { image: Buffer | { url: string } } | { video: Buffer | { url: string } };
+type Banner = { image: Buffer | { url: string } } | { video: Buffer | { url: string }; gifPlayback: true };
 const mainBannerKey = 'menu:banner:main';
 const mediaKey = (phone: string) => 'menu:media:' + (phone || 'main');
 const maxBytes = 16 * 1024 * 1024;
 
 function media(type: BannerType, source: Buffer | { url: string }): Banner {
-    return type === 'video' ? { video: source } : { image: source };
+    return type === 'video' ? { video: source, gifPlayback: true } : { image: source };
 }
 
 function urlType(url: string): BannerType {
