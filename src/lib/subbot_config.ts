@@ -1,8 +1,8 @@
-import fs from 'fs';
-import path from 'path';
+import { existsSync } from 'node:fs';
+import { fileTypeFromBuffer } from 'file-type';
 import { UserJid } from '#simple';
-import { isOwner } from './perms.ts';
-import { getSubBotConfig as getSubBotConfigDB, setSubBotConfig as setSubBotConfigDB, updateSubBotName as updateSubBotNameDB, updateSubBotBanner as updateSubBotBannerDB } from './database.ts';
+import { deco, isOwner } from './perms.ts';
+import { db, getSetting, setSetting, deleteSetting, getSubBotConfig as getSubBotConfigDB, setSubBotConfig as setSubBotConfigDB, updateSubBotName as updateSubBotNameDB, updateSubBotBanner as updateSubBotBannerDB } from './database.ts';
 
 const normalizePhone = (input: string): string => {
     let s = String(input).replace(/\D/g, '');
@@ -115,29 +115,6 @@ export function setSubBotName(phone: string, name: string) {
     }
 }
 
-export function setSubBotBanner(phone: string, bannerUrl: string) {
-    try {
-        const normalized = normalizePhone(phone);
-        const trimmed = bannerUrl.trim();
-        if (!trimmed) throw new Error('La URL del banner no puede estar vacía');
-        if (!isValidUrl(trimmed)) throw new Error('La URL del banner no es válida');
-        if (trimmed.length > 500) throw new Error('La URL del banner es muy larga');
-        return updateSubBotBannerDB(normalized, trimmed);
-    } catch (error) {
-        console.error('[SUBBOT_CONFIG_SET_BANNER]', phone, error);
-        throw error;
-    }
-}
-
-function isValidUrl(url: string): boolean {
-    try {
-        new URL(url);
-        return true;
-    } catch {
-        return false;
-    }
-}
-
 export function getSubBotConfiguration(phone: string) {
     try {
         const normalized = normalizePhone(phone);
@@ -149,17 +126,6 @@ export function getSubBotConfiguration(phone: string) {
 }
 
 
-const bannersDir = path.join(process.cwd(), 'banners');
-
-export function setSubBotBannerImage(phone: string, buffer: Buffer) {
-    const normalized = normalizePhone(phone);
-    if (!getSubBotConfigDB(normalized)) throw new Error('Configuración de subbot no encontrada');
-    fs.mkdirSync(bannersDir, { recursive: true });
-    const file = path.join(bannersDir, `${normalized}.jpg`);
-    fs.writeFileSync(file, buffer);
-    return updateSubBotBannerDB(normalized, `file:${file}`);
-}
-
 export function getBotPhone(sock: any): string {
     return sock?.subbotPhone ? normalizePhone(sock.subbotPhone) : '';
 }
@@ -170,34 +136,111 @@ export function resolveBotName(sock: any, fallback: string): string {
     return getSubBotName(phone) || fallback;
 }
 
-export function resolveBotBanner(sock: any, fallback: string | undefined): { url?: string; buffer?: Buffer } | null {
+type BannerType = 'image' | 'video';
+type Banner = { image: Buffer | { url: string } } | { video: Buffer | { url: string } };
+const mainBannerKey = 'menu:banner:main';
+const mediaKey = (phone: string) => 'menu:media:' + (phone || 'main');
+const maxBytes = 16 * 1024 * 1024;
+
+function media(type: BannerType, source: Buffer | { url: string }): Banner {
+    return type === 'video' ? { video: source } : { image: source };
+}
+
+function urlType(url: string): BannerType {
+    return /\.mp4$/i.test(new URL(url).pathname) ? 'video' : 'image';
+}
+
+export function resolveBotBanner(sock: any): Banner | null {
     const phone = getBotPhone(sock);
-    const banner = phone ? getSubBotBanner(phone) : null;
-    if (banner) {
-        if (banner.startsWith('file:')) {
-            try {
-                return { buffer: fs.readFileSync(banner.slice(5)) };
-            } catch {}
-        } else {
-            return { url: banner };
-        }
+    const value = phone ? getSubBotBanner(phone) : getSetting(mainBannerKey) || global.banner;
+    if (!value) return null;
+    if (value === 'media:image' || value === 'media:video') {
+        const bytes = db.prepare('SELECT value FROM bot_settings WHERE key = ?').get(mediaKey(phone))?.value;
+        return bytes instanceof Uint8Array
+            ? media(value === 'media:video' ? 'video' : 'image', Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength))
+            : null;
     }
-    return fallback ? { url: fallback } : null;
+    if (value.startsWith('file:')) {
+        const file = value.slice(5);
+        return existsSync(file) ? media(/\.mp4$/i.test(file) ? 'video' : 'image', { url: file }) : null;
+    }
+    const forced = value.match(/^(image|video):(?=https?:\/\/)/i);
+    const url = forced ? value.slice(forced[0].length) : value;
+    if (!isHttpUrl(url)) return null;
+    return media(forced ? forced[1] as BannerType : urlType(url), { url });
 }
 
-export async function getImageFromMessage(msg: any): Promise<Buffer | null> {
-    try {
-        if (msg?.type === 'imageMessage') return (await msg.download()) || null;
-        if (msg?.quoted?.type === 'imageMessage') return (await msg.quoted.download()) || null;
-    } catch {}
-    return null;
-}
-
-export function isHttpUrl(url: string): boolean {
+function isHttpUrl(url: string): boolean {
     try {
         const u = new URL(url);
-        return u.protocol === 'http:' || u.protocol === 'https:';
+        return ['http:', 'https:'].includes(u.protocol) && !u.username && !u.password;
     } catch {
         return false;
     }
+}
+
+function saveBanner(phone: string, value: string, bytes?: Buffer) {
+    db.exec('SAVEPOINT yae_banner');
+    try {
+        if (bytes) {
+            db.prepare('INSERT OR REPLACE INTO bot_settings (key, value) VALUES (?, ?)').run(mediaKey(phone), bytes);
+        } else {
+            deleteSetting(mediaKey(phone));
+        }
+        if (phone) updateSubBotBannerDB(phone, value);
+        else if (value) setSetting(mainBannerKey, value);
+        else deleteSetting(mainBannerKey);
+    } catch (error) {
+        db.exec('ROLLBACK TO yae_banner');
+        throw error;
+    } finally {
+        db.exec('RELEASE yae_banner');
+    }
+}
+
+export async function changeBanner(msg: any, extra: any, phone = '') {
+    const args: string[] = [...(extra?.args || [])];
+    const prefix = (global as any).prefix?.[0] || '.';
+    const cmd = prefix + (extra?.command || (phone ? 'setbanner' : 'nuevofotobot'));
+    const target = phone ? 'de tu subbot' : 'del bot principal';
+    const fail = (text: string) => msg.reply(deco('𝗕𝗔𝗡𝗡𝗘𝗥 𝗘𝗥𝗥𝗢𝗥', '⚠️ ' + text));
+    const forced = /^(mp4|video|jpg|imagen)$/i.test(args[0] || '') ? args.shift()!.toLowerCase() : '';
+    const url = args.join(' ').trim();
+    let value = '';
+    let bytes: Buffer | undefined;
+    try {
+        if (!forced && /^(reset|restablecer)$/i.test(url)) {
+            saveBanner(phone, '');
+            return msg.reply(deco('𝗕𝗔𝗡𝗡𝗘𝗥', `🪷 Banner predeterminado ${target} restaurado.`));
+        }
+        if (url) {
+            if (url.length > 500 || /\s/.test(url) || !isHttpUrl(url)) {
+                return fail('Usa un enlace HTTP o HTTPS directo de hasta 500 caracteres.');
+            }
+            const type = /^(mp4|video)$/.test(forced) ? 'video' : 'image';
+            value = forced ? type + ':' + url : url;
+        } else {
+            const item = [msg, msg.quoted].find(m => ['videoMessage', 'imageMessage'].includes(m?.type));
+            if (!item) {
+                return msg.reply(deco('𝗖𝗔𝗠𝗕𝗜𝗔𝗥 𝗕𝗔𝗡𝗡𝗘𝗥',
+                    `🪷 Cambia el banner ${target}.\n\n> ${cmd} https://ejemplo.com/banner.jpg\n` +
+                    `> ${cmd} https://ejemplo.com/banner.mp4\n> ${cmd} reset\n\n` +
+                    `También puedes responder a una imagen o un MP4 de hasta 16 MB con *${cmd}*.`));
+            }
+            const content = item.msg || item.message?.[item.type];
+            if (Number(content?.fileLength) > maxBytes) return fail('El archivo supera los 16 MB.');
+            bytes = await item.download();
+            if (!bytes?.length || bytes.length > maxBytes) return fail('No pude descargar el archivo o supera los 16 MB.');
+            const video = item.type === 'videoMessage';
+            const mime = (await fileTypeFromBuffer(bytes))?.mime;
+            if (video && mime !== 'video/mp4') return fail('El video debe estar en formato MP4.');
+            if (!video && !mime?.startsWith('image/')) return fail('No pude reconocer la imagen.');
+            value = video ? 'media:video' : 'media:image';
+        }
+        saveBanner(phone, value, bytes);
+    } catch {
+        return fail('No pude guardar el banner. Intenta de nuevo.');
+    }
+    return msg.reply(deco('𝗕𝗔𝗡𝗡𝗘𝗥 𝗔𝗖𝗧𝗨𝗔𝗟𝗜𝗭𝗔𝗗𝗢',
+        `🪷 El banner ${target} se actualizó y ya se aplica en el menú.\n📌 Se conserva al reiniciar.`));
 }

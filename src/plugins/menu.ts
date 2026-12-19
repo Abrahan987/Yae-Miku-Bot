@@ -200,6 +200,30 @@ const menuFooter = `𐴲੭  ˙ 𓂃  🍥  𓂃  ˙
 
 ᅟㅤ 𓈒    |꛱ ᷼ |꛱ ᷼ |ㅤֵㅤ  ̄ 𐇽 🍓 ㅤ࣫ㅤ|꛱ ᷼ |꛱ ᷼ |ㅤ 𓈒`;
 
+async function withBanner<T>(
+    sock: any,
+    send: (banner: NonNullable<ReturnType<typeof resolveBotBanner>>) => Promise<T>
+): Promise<{ result: T } | null> {
+    const banner = resolveBotBanner(sock);
+    if (banner) {
+        try {
+            return { result: await send(banner) };
+        } catch (error: any) {
+            console.warn('[MENU BANNER ERROR]', error?.code || 'No disponible');
+            if (error?.code === 'ENOSPC' || ('image' in banner && !Buffer.isBuffer(banner.image)
+                && banner.image.url === global.icono)) return null;
+        }
+    }
+    if (global.icono) {
+        try {
+            return { result: await send({ image: { url: global.icono } }) };
+        } catch {
+            console.warn('[MENU DEFAULT BANNER ERROR]');
+        }
+    }
+    return null;
+}
+
 async function sendOriginalMenu(
     sock: any,
     msg: any,
@@ -363,48 +387,10 @@ ${categoriesContent}
 
 ᅟㅤ 𓈒    |꛱ ᷼ |꛱ ᷼ |ㅤֵㅤ  ̄ 𐇽 🍓 ㅤ࣫ㅤ|꛱ ᷼ |꛱ ᷼ |ㅤ 𓈒`;
 
-    const banner = resolveBotBanner(
-        sock,
-        global.icono
+    const sent = await withBanner(sock, banner =>
+        sock.sendMessage(remoteJid, { ...banner, caption: menuText, contextInfo })
     );
-
-    if (banner) {
-        const image = banner.buffer
-            ? banner.buffer
-            : { url: banner.url as string };
-
-        try {
-            return await sock.sendMessage(
-                remoteJid,
-                {
-                    image,
-                    caption: menuText,
-                    contextInfo
-                }
-            );
-        } catch (error) {
-            console.error('[MENU BANNER ERROR]:', error);
-
-            if (
-                (error as any)?.code !== 'ENOSPC' &&
-                banner.url !== global.icono &&
-                global.icono
-            ) {
-                try {
-                    return await sock.sendMessage(
-                        remoteJid,
-                        {
-                            image: {
-                                url: global.icono
-                            },
-                            caption: menuText,
-                            contextInfo
-                        }
-                    );
-                } catch {}
-            }
-        }
-    }
+    if (sent) return sent.result;
 
     return sock.sendMessage(
         remoteJid,
@@ -610,64 +596,9 @@ export default async function (
         }
     ];
 
-    let preparedMedia:
-        Awaited<ReturnType<typeof prepareWAMessageMedia>>
-        | null = null;
-
-    let banner:
-        ReturnType<typeof resolveBotBanner> = null;
-
-    try {
-        banner = resolveBotBanner(
-            sock,
-            global.icono
-        );
-
-        const image = banner?.buffer ||
-            (
-                banner?.url
-                    ? { url: banner.url }
-                    : undefined
-            );
-
-        if (image) {
-            preparedMedia = await prepareWAMessageMedia(
-                { image },
-                {
-                    upload: sock.waUploadToServer
-                }
-            );
-        }
-    } catch (error) {
-        console.error(
-            '[MENU BANNER ERROR]:',
-            error
-        );
-
-        if (
-            global.icono &&
-            banner?.url !== global.icono
-        ) {
-            try {
-                preparedMedia =
-                    await prepareWAMessageMedia(
-                        {
-                            image: {
-                                url: global.icono
-                            }
-                        },
-                        {
-                            upload: sock.waUploadToServer
-                        }
-                    );
-            } catch (fallbackError) {
-                console.error(
-                    '[MENU DEFAULT BANNER ERROR]:',
-                    fallbackError
-                );
-            }
-        }
-    }
+    const preparedMedia = (await withBanner<Awaited<ReturnType<typeof prepareWAMessageMedia>>>(sock, banner =>
+        prepareWAMessageMedia(banner, { upload: sock.waUploadToServer })
+    ))?.result ?? null;
 
     const additionalNodes: BinaryNode[] = [
         {
@@ -710,8 +641,9 @@ export default async function (
             proto.Message.InteractiveMessage.Header.create({
                 title: botName.toUpperCase(),
                 hasMediaAttachment:
-                    Boolean(media?.imageMessage),
-                imageMessage: media?.imageMessage
+                    Boolean(media?.imageMessage || media?.videoMessage),
+                imageMessage: media?.imageMessage,
+                videoMessage: media?.videoMessage
             });
 
         const interactiveMessage =

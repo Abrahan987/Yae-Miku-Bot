@@ -5,7 +5,7 @@ import { deco, isOwner, warn } from '../lib/perms.ts';
 export const command = [
     'bots', 'sockets',
     'setusername', 'setpfp', 'setimage',
-    'setbotbanner', 'seticon', 'setboticon',
+    'seticon', 'setboticon',
     'setlink', 'setbotlink', 'setchannel', 'setbotchannel',
     'setcurrency', 'setbotcurrency', 'setowner', 'setbotowner'
 ];
@@ -74,14 +74,13 @@ export default async function (sock: any, msg: any, extra: any, _db: any, rawMsg
         return sock.sendMessage(msg.from, { text: deco('𝚂𝙴𝚃𝙿𝙵𝙿', '🪷 Foto de perfil del bot actualizada.') }, { quoted: msg });
     }
 
-    if (cmd === 'setbanner' || cmd === 'setbotbanner' || cmd === 'seticon' || cmd === 'setboticon') {
+    if (cmd === 'seticon' || cmd === 'setboticon') {
         const url = await saveImageUrl(msg, args);
         if (!url) {
-            return sock.sendMessage(msg.from, { text: deco(cmd.includes('banner') ? '𝚂𝙴𝚃𝙱𝙰𝙽𝙽𝙴𝚁' : '𝚂𝙴𝚃𝙸𝙲𝙾𝙽', `🪷 Envía una URL de imagen válida.\n> ${p}${cmd} https://ejemplo.com/imagen.jpg`) }, { quoted: msg });
+            return sock.sendMessage(msg.from, { text: deco('𝚂𝙴𝚃𝙸𝙲𝙾𝙽', `🪷 Envía una URL de imagen válida.\n> ${p}${cmd} https://ejemplo.com/imagen.jpg`) }, { quoted: msg });
         }
-        if (cmd.includes('banner')) (global as any).banner = url;
-        else (global as any).icono = url;
-        return sock.sendMessage(msg.from, { text: deco(cmd.includes('banner') ? '𝚂𝙴𝚃𝙱𝙰𝙽𝙽𝙴𝚁' : '𝚂𝙴𝚃𝙸𝙲𝙾𝙽', `🪷 ${cmd.includes('banner') ? 'Banner' : 'Ícono'} actualizado. El cambio se mantiene hasta reiniciar; para hacerlo permanente edita *config.ts*.`) }, { quoted: msg });
+        (global as any).icono = url;
+        return sock.sendMessage(msg.from, { text: deco('𝚂𝙴𝚃𝙸𝙲𝙾𝙽', `🪷 Ícono actualizado. El cambio se mantiene hasta reiniciar; para hacerlo permanente edita *config.ts*.`) }, { quoted: msg });
     }
 
     if (cmd === 'setlink' || cmd === 'setbotlink') {
