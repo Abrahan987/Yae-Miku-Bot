@@ -1,5 +1,7 @@
-import { createMentions } from './simple.ts';
-import { displayUserName } from './display-name.ts';
+import { LRUCache } from 'lru-cache';
+import { createMentions, decodeJid } from './simple.ts';
+import { getMainSocket } from './botcontext.ts';
+import { displayUserName, knownUserAddresses, rememberLidMapping } from './display-name.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +33,8 @@ db.exec(`
     );
 
     CREATE INDEX IF NOT EXISTS idx_gacha_claims_user ON gacha_claims (chatId, userJid);
+
+    CREATE INDEX IF NOT EXISTS idx_gacha_pending_lids ON gacha_claims (chatId) WHERE userJid GLOB '*@lid';
 
     CREATE TABLE IF NOT EXISTS gacha_sales (
         chatId TEXT NOT NULL,
@@ -388,9 +392,93 @@ export function stripMentions(text: string): string {
     return text.replace(/@\d{5,}/g, '').replace(/\s+/g, ' ').trim();
 }
 
+const oldClaim = db.prepare('SELECT 1 FROM gacha_claims WHERE chatId = ? AND userJid = ? LIMIT 1');
+const moveClaims = db.prepare('UPDATE gacha_claims SET userJid = ? WHERE chatId = ? AND userJid = ?');
+const moveSales = db.prepare('UPDATE gacha_sales SET sellerJid = ? WHERE chatId = ? AND sellerJid = ?');
+let oldTimers: ReturnType<typeof db.prepare>;
+
+function mergeGacha(chatId: string, lid: string, phone: string): void {
+    oldTimers ??= db.prepare(`
+        SELECT action, until_time FROM economy_cooldowns
+        WHERE userJid = ? AND action IN (?, ?, ?)
+    `);
+    const timers = oldTimers.all(lid, cd.roll(chatId), cd.claim(chatId), cd.rob(chatId));
+    if (!timers.length && !oldClaim.get(chatId, lid)) return;
+
+    transaction(() => {
+        moveClaims.run(phone, chatId, lid);
+        moveSales.run(phone, chatId, lid);
+        const favorite = getFavorite(chatId, lid);
+        if (favorite && !getFavorite(chatId, phone)) setFavorite(chatId, phone, favorite);
+        db.prepare('DELETE FROM gacha_users WHERE chatId = ? AND userJid = ?').run(chatId, lid);
+        for (const row of timers) {
+            db.prepare(`
+                INSERT INTO economy_cooldowns (userJid, action, until_time) VALUES (?, ?, ?)
+                ON CONFLICT(userJid, action) DO UPDATE SET until_time = MAX(until_time, excluded.until_time)
+            `).run(phone, row.action, row.until_time);
+            db.prepare('DELETE FROM economy_cooldowns WHERE userJid = ? AND action = ?').run(lid, row.action);
+        }
+    });
+}
+
+const isPhone = (id: string) => /^\d+@s\.whatsapp\.net$/.test(id);
+const isLid = (id: string) => /^\d+@lid$/.test(id);
+
+const hasLidClaims = db.prepare("SELECT 1 FROM gacha_claims WHERE chatId = ? AND userJid GLOB '*@lid' LIMIT 1");
+const missingLinks = new LRUCache<string, boolean>({ max: 1000, ttl: 30000 });
+
+async function linkedAddress(sock: any, id: string): Promise<string> {
+    const main = getMainSocket();
+    const source = isLid(id) ? main : sock;
+    const mapping = source?.signalRepository?.lidMapping;
+    if (!mapping || (source === sock && isLid(id))) return '';
+    const key = `${source.user?.id}:${id}`;
+    if (missingLinks.has(key)) return '';
+    let timer: ReturnType<typeof setTimeout>;
+    try {
+        const lookup = isLid(id) ? mapping.getPNForLID?.(id) : mapping.getLIDForPN?.(id);
+        const timeout = new Promise<string>(resolve => { timer = setTimeout(() => resolve(''), 1500); });
+        const other = decodeJid(await Promise.race([lookup, timeout]));
+        if (isLid(id) ? isPhone(other) : isLid(other)) return other;
+    } catch {
+    } finally {
+        clearTimeout(timer);
+    }
+    missingLinks.set(key, true);
+    return '';
+}
+
+async function gameIdentity(sock: any, chatId: string, jid: string, quotedId?: string): Promise<string> {
+    const id = decodeJid(jid);
+    if (!isLid(id) && !isPhone(id)) return id;
+    const aliases = knownUserAddresses(id);
+    const phones = aliases.filter(isPhone);
+    const lids = aliases.filter(isLid);
+    const roller = quotedId && rolls.get(`${chatId}:${quotedId}`)?.rollerJid;
+    if (!phones.length || (!lids.length && (isLid(roller || '') || hasLidClaims.get(chatId)))) {
+        const other = await linkedAddress(sock, id);
+        if (other) {
+            const lid = isLid(id) ? id : other;
+            const pn = isPhone(id) ? id : other;
+            if (knownUserAddresses(lid).some(value => isPhone(value) && value !== pn)) return id;
+            rememberLidMapping({ lid, pn });
+            if (!lids.length) lids.push(lid);
+            if (!phones.length) phones.push(pn);
+        }
+    }
+    if (phones.length !== 1) return id;
+    const phone = phones[0];
+    for (const lid of lids) {
+        const matches = knownUserAddresses(lid).filter(isPhone);
+        if (matches.length === 1 && matches[0] === phone) mergeGacha(chatId, lid, phone);
+    }
+    return phone;
+}
+
 export async function resolveTarget(sock: any, msg: any, participants?: any[]): Promise<string | null> {
     const result = await resolveGroupTarget(sock, msg, msg.from, participants);
-    return result.key || result.resolved || null;
+    const target = result.key || result.resolved;
+    return target ? gameIdentity(sock, msg.from, target) : null;
 }
 
 export function findInHarem(chatId: string, userJid: string, query: string, exact = false): Char | undefined {
@@ -443,7 +531,12 @@ export function registerRoll(chatId: string, msgId: string, entry: RollEntry): v
 }
 
 export function getRoll(chatId: string, msgId: string): RollEntry | undefined {
-    return rolls.get(`${chatId}:${msgId}`);
+    const roll = rolls.get(`${chatId}:${msgId}`);
+    if (roll && isLid(roll.rollerJid)) {
+        const phones = knownUserAddresses(roll.rollerJid).filter(isPhone);
+        if (phones.length === 1) roll.rollerJid = phones[0];
+    }
+    return roll;
 }
 
 const lastSeen = new Map<string, number>();
@@ -582,23 +675,23 @@ export function withGacha(handler: (ctx: GachaContext) => Promise<any>) {
         }
 
         const groupMentions = createMentions(msg.from, sock, msg);
-        const ctx: GachaContext = {
-            sock,
-            msg,
-            extra,
-            participants: extra?.participants || [],
-            tag: jid => groupMentions.tag(jid),
-            displayName: jid => displayUserName(jid, msg, sock),
-            raw,
-            args: extra.args || [],
-            chatId: msg.from,
-            userJid: msg.sender,
-            reply: (title, body) => msg.reply(y(title, body)),
-            send: (text, mentions = []) =>
-                sock.sendMessage(msg.from, { text, mentions: groupMentions.ids(mentions) }, raw ? { quoted: raw } : undefined)
-        };
-
         try {
+            const ctx: GachaContext = {
+                sock,
+                msg,
+                extra,
+                participants: extra?.participants || [],
+                tag: jid => groupMentions.tag(jid),
+                displayName: jid => displayUserName(jid, msg, sock),
+                raw,
+                args: extra.args || [],
+                chatId: msg.from,
+                userJid: await gameIdentity(sock, msg.from, msg.sender, msg.quoted?.key?.id),
+                reply: (title, body) => msg.reply(y(title, body)),
+                send: (text, mentions = []) =>
+                    sock.sendMessage(msg.from, { text, mentions: groupMentions.ids(mentions) }, raw ? { quoted: raw } : undefined)
+            };
+
             return await handler(ctx);
         } catch (error: any) {
             console.error(`[GACHA ${extra.command}]:`, error);
@@ -671,7 +764,8 @@ async function executeTrade(sock: any, msg: any, chatId: string, data: PendingTr
 
 export async function handleGachaAccept(sock: any, msg: any): Promise<boolean> {
     const chatId = msg.from;
-    const key = `${chatId}:${msg.sender}`;
+    if (!pendingGiveAll.size && !pendingTrades.size) return false;
+    const key = `${chatId}:${await gameIdentity(sock, chatId, msg.sender)}`;
     const give = pendingGiveAll.get(key);
     const trade = pendingTrades.get(key);
 

@@ -8,7 +8,7 @@ import { commandMap, pluginData } from '#loader';
 import { findActivePrimarySocket, handoffPrimaryIfInactive } from './src/lib/botcontext.ts';
 import { isAntilinkEnabled, containsLink, containsWhatsappLink } from './src/lib/antilink.ts';
 import { getWelcomeConfig, sendWelcome, type WelcomeKind } from './src/lib/welcome.ts';
-import { handleGachaAccept, touchUser } from './src/lib/gacha.ts';
+import { handleGachaAccept, touchUser, getRoll } from './src/lib/gacha.ts';
 import { LRUCache } from 'lru-cache';
 import { isOwner as isOwnerPerm } from './src/lib/perms.ts';
 import { runWithBot, installBotIdentity, installMediaSendLimit, setMainSocket, trackBotConnection } from './src/lib/botcontext.ts';
@@ -536,7 +536,12 @@ export function handler(sock: WASocket) {
                     }
                 }
 
-                const parsed = extractCommandInfo(text);
+                const parsed = extractCommandInfo(text) ?? (
+                    msg.isGroup && text.toLowerCase() === 'c' && msg.quoted?.key?.id &&
+                    getRoll(msg.from, msg.quoted.key.id)
+                        ? { cleanCmd: 'c', usedPrefix: '' }
+                        : null
+                );
                 const runFn: any = parsed && (
                     commandMap.get(parsed.cleanCmd) ||
                     commandMap.get(`${parsed.usedPrefix}${parsed.cleanCmd}`)
