@@ -18,12 +18,12 @@ installBotIdentity();
 
 const DUP_LIMIT = 2000;
 const metaTtlMs = 300000;
-const processedIdsSet = new Set<string>();
-const processedIdsQueue: string[] = [];
+const processedIds = new LRUCache<string, true>({ max: DUP_LIMIT });
+const countedIds = new LRUCache<string, true>({ max: DUP_LIMIT });
 const socketIds = new WeakMap<object, number>();
 let nextSocketId = 0;
-const groupMetaCache = new LRUCache<string, { metadata: any; ts: number }>({ max: 500, ttl: metaTtlMs });
-const groupMetaFailures = new Map<string, number>();
+const groupMetaCache = new LRUCache<string, { metadata: any }>({ max: 500, ttl: metaTtlMs });
+const groupMetaFailures = new LRUCache<string, number>({ max: 500 });
 const groupMetaRequests = new Map<string, Promise<any>>();
 
 function socketId(sock: object): number {
@@ -43,33 +43,21 @@ export function invalidateGroupCache(chatId: string): void {
     for (const key of Array.from(groupMetaFailures.keys())) {
         if (key.endsWith(`:${chatId}`)) groupMetaFailures.delete(key);
     }
+    for (const key of groupMetaRequests.keys()) {
+        if (key.endsWith(`:${chatId}`)) groupMetaRequests.delete(key);
+    }
 }
 
-function isDuplicate(key: string): boolean {
-    if (processedIdsSet.has(key)) return true;
-    processedIdsSet.add(key);
-    processedIdsQueue.push(key);
-    if (processedIdsQueue.length > DUP_LIMIT) {
-        const oldest = processedIdsQueue.shift();
-        if (oldest) processedIdsSet.delete(oldest);
-    }
+function isDuplicate(cache: LRUCache<string, true>, key: string): boolean {
+    if (cache.has(key)) return true;
+    cache.set(key, true);
     return false;
 }
 
-const countedIds = new Set<string>();
-const countedQueue: string[] = [];
-
 function countMessage(chatId: string, userJid: string, msgId: string): void {
     if (!chatId || !userJid || !msgId) return;
-    const key = `${chatId}:${msgId}`;
-    if (countedIds.has(key)) return;
+    if (isDuplicate(countedIds, `${chatId}:${msgId}`)) return;
     touchUser(chatId, userJid);
-    countedIds.add(key);
-    countedQueue.push(key);
-    if (countedQueue.length > DUP_LIMIT) {
-        const oldest = countedQueue.shift();
-        if (oldest) countedIds.delete(oldest);
-    }
     try { incrementMessageCount(chatId, userJid); } catch {}
 }
 
@@ -134,29 +122,27 @@ async function getGroupMetadata(sock: any, chatId: string): Promise<any> {
     const pending = groupMetaRequests.get(key);
     if (pending) return pending;
 
-    const request = (async () => {
+    const request: Promise<any> = Promise.resolve().then(async () => {
         try {
             const metadata = await sock.groupMetadata(chatId);
+            if (groupMetaRequests.get(key) !== request) return getGroupMetadata(sock, chatId);
             if (metadata) {
                 rememberGroupParticipants(metadata.participants || []);
-                groupMetaCache.set(key, { metadata, ts: Date.now() });
+                groupMetaCache.set(key, { metadata });
                 groupMetaFailures.delete(key);
                 return metadata;
             }
             groupMetaFailures.set(key, Date.now() + 10000);
         } catch (error: any) {
+            if (groupMetaRequests.get(key) !== request) return getGroupMetadata(sock, chatId);
             const rateLimited = Number(error?.data) === 429 ||
                 Number(error?.output?.statusCode) === 429 ||
                 String(error?.message || '').includes('rate-overlimit');
             groupMetaFailures.set(key, Date.now() + (rateLimited ? 60000 : 10000));
             if (!rateLimited) console.error('[GROUP METADATA]:', error);
-            if (groupMetaFailures.size > 500) {
-                const oldest = groupMetaFailures.keys().next().value;
-                if (oldest) groupMetaFailures.delete(oldest);
-            }
         }
         return null;
-    })();
+    });
 
     groupMetaRequests.set(key, request);
     try {
@@ -212,10 +198,7 @@ function isSupportedDownloaderLink(command: string, text: string): boolean {
 }
 
 async function handleAntilink(sock: any, msg: any, rawMsg: any, text: string, allowDownloaderLink = false): Promise<boolean> {
-    if (!msg.isGroup || rawMsg?.key?.fromMe) return false;
-    if (!containsLink(text)) return false;
-    if (!isAntilinkEnabled(msg.from)) return false;
-    if (allowDownloaderLink) return false;
+    if (allowDownloaderLink || !isAntilinkEnabled(msg.from)) return false;
 
     try {
         const metadata = await getGroupMetadata(sock, msg.from);
@@ -302,6 +285,7 @@ function extractCommandInfo(text: string): { cleanCmd: string; usedPrefix: strin
 }
 
 const lidMisses = new Map<string, number>();
+const lidRequests = new Map<string, Promise<void>>();
 const ownerLidLookups = new WeakMap<object, Map<string, { until: number; pending: Promise<void> }>>();
 
 async function learnOwnerLids(sock: any): Promise<void> {
@@ -343,34 +327,45 @@ async function learnSenderIdentity(sock: any, rawMsg: any): Promise<void> {
         const chatId: string = key.remoteJid || '';
         const sender: string = decodeJid(chatId.endsWith('@g.us') ? key.participant : key.remoteJid);
         if (key.fromMe || !sender.endsWith('@lid')) return;
-        if (UserJid(sock, chatId, sender).endsWith('@s.whatsapp.net')) return;
-
         const cacheKey = `${socketId(sock)}:${sender}`;
         const last = lidMisses.get(cacheKey) || 0;
         if (Date.now() - last < 60000) return;
-        let phone: string | null | undefined;
+        const requestKey = `${cacheKey}:${chatId}`;
+        const pending = lidRequests.get(requestKey);
+        if (pending) return await pending;
+        if (UserJid(sock, chatId, sender).endsWith('@s.whatsapp.net')) return;
+        const request = resolveSenderLid(sock, chatId, sender, cacheKey);
+        lidRequests.set(requestKey, request);
         try {
-            phone = await (sock as any).signalRepository?.lidMapping?.getPNForLID?.(sender);
-        } catch (error) {
-            console.error('[LID LOOKUP]:', error);
-        }
-        if (typeof phone === 'string' && decodeJid(phone).endsWith('@s.whatsapp.net')) {
-            learnLid(sender, decodeJid(phone));
-            lidMisses.delete(cacheKey);
-            return;
-        }
-        if (chatId.endsWith('@g.us')) {
-            await getGroupMetadata(sock, chatId);
-        }
-        if (!UserJid(sock, chatId, sender).endsWith('@s.whatsapp.net')) {
-            await learnOwnerLids(sock);
-        }
-        if (!UserJid(sock, chatId, sender).endsWith('@s.whatsapp.net')) {
-            lidMisses.set(cacheKey, Date.now());
-            if (lidMisses.size > 2000) lidMisses.delete(lidMisses.keys().next().value as string);
+            await request;
+        } finally {
+            lidRequests.delete(requestKey);
         }
     } catch (error) {
         console.error('[SENDER IDENTITY]:', error);
+    }
+}
+
+async function resolveSenderLid(sock: any, chatId: string, sender: string, cacheKey: string): Promise<void> {
+    let phone: string | null | undefined;
+    try {
+        phone = await (sock as any).signalRepository?.lidMapping?.getPNForLID?.(sender);
+    } catch (error) {
+        console.error('[LID LOOKUP]:', error);
+    }
+    if (typeof phone === 'string' && decodeJid(phone).endsWith('@s.whatsapp.net')) {
+        learnLid(sender, decodeJid(phone));
+        lidMisses.delete(cacheKey);
+        return;
+    }
+    if (chatId.endsWith('@g.us')) {
+        await getGroupMetadata(sock, chatId);
+    }
+    if (UserJid(sock, chatId, sender).endsWith('@s.whatsapp.net')) return;
+    await learnOwnerLids(sock);
+    if (!UserJid(sock, chatId, sender).endsWith('@s.whatsapp.net')) {
+        lidMisses.set(cacheKey, Date.now());
+        if (lidMisses.size > 2000) lidMisses.delete(lidMisses.keys().next().value as string);
     }
 }
 
@@ -395,7 +390,7 @@ export function handler(sock: WASocket) {
     on('lid-mapping.update', safelyRecord(rememberLidMapping));
     on('messaging-history.set', recordHistory);
 
-    async function resolveGroupPrimary(chatId: string): Promise<string> {
+    function resolveGroupPrimary(chatId: string): string {
         let primary = getPrimary(chatId);
         if (!primary || isPrimaryBot(sock, primary)) return primary;
 
@@ -416,7 +411,7 @@ export function handler(sock: WASocket) {
             rememberGroupParticipants(update.participants || []);
             if (action !== 'add' && action !== 'remove') return;
 
-            const primary = await resolveGroupPrimary(chatId);
+            const primary = resolveGroupPrimary(chatId);
             if (primary && !isPrimaryBot(sock, primary)) return;
 
             const kind: WelcomeKind = action === 'add' ? 'welcome' : 'goodbye';
@@ -435,10 +430,9 @@ export function handler(sock: WASocket) {
             let subject = 'el grupo';
             let members = 0;
             try {
-                const metadata = await sock.groupMetadata(chatId);
+                const metadata = await getGroupMetadata(sock, chatId);
                 subject = metadata?.subject || subject;
                 members = metadata?.participants?.length || 0;
-                rememberGroupParticipants(metadata?.participants || []);
             } catch {}
 
             const template = config.message || defaultTemplate(kind);
@@ -488,10 +482,10 @@ export function handler(sock: WASocket) {
                 const jid = rawMsg?.key?.remoteJid || '';
                 if (!msgId || !rawMsg.message || !jid || jid === 'status@broadcast' || jid.endsWith('@broadcast')) continue;
                 if (jid.endsWith('@g.us')) {
-                    const primary = await resolveGroupPrimary(jid);
+                    const primary = resolveGroupPrimary(jid);
                     if (primary && !isPrimaryBot(sock, primary)) continue;
                 }
-                if (isDuplicate(`${socketId(sock)}:${msgId}`)) continue;
+                if (isDuplicate(processedIds, `${socketId(sock)}:${msgId}`)) continue;
 
                 await learnSenderIdentity(sock, rawMsg);
                 recordSender(rawMsg);
@@ -522,12 +516,7 @@ export function handler(sock: WASocket) {
                 const text = msg.body.trim();
                 if (!text) continue;
 
-                if (!msg.isGroup && isPrivateModeEnabled(sock)) {
-                    const parsed = extractCommandInfo(text);
-                    if (!parsed || parsed.cleanCmd !== 'code') continue;
-                }
-
-                if (msg.isGroup && text.toLowerCase() === 'aceptar') {
+                if (msg.isGroup && text.length === 7 && text.toLowerCase() === 'aceptar') {
                     if ((sock as any).subbotPhone && isBotMuted(sock, msg.from)) continue;
                     try {
                         if (await handleGachaAccept(sock, msg)) continue;
@@ -537,7 +526,7 @@ export function handler(sock: WASocket) {
                 }
 
                 const parsed = extractCommandInfo(text) ?? (
-                    msg.isGroup && text.toLowerCase() === 'c' && msg.quoted?.key?.id &&
+                    msg.isGroup && (text === 'c' || text === 'C') && msg.quoted?.key?.id &&
                     getRoll(msg.from, msg.quoted.key.id)
                         ? { cleanCmd: 'c', usedPrefix: '' }
                         : null
@@ -546,16 +535,17 @@ export function handler(sock: WASocket) {
                     commandMap.get(parsed.cleanCmd) ||
                     commandMap.get(`${parsed.usedPrefix}${parsed.cleanCmd}`)
                 );
+                const checkLink = msg.isGroup && !rawMsg.key.fromMe && containsLink(text);
+                if (!runFn && !checkLink) continue;
+                if (!msg.isGroup && parsed.cleanCmd !== 'code' && isPrivateModeEnabled(sock)) continue;
                 if (msg.isGroup) {
                     let restriction: ReturnType<typeof getGroupRestriction> = null;
-                    let restrictionCheckFailed = false;
                     try {
                         restriction = getGroupRestriction(msg.from);
                     } catch (error) {
-                        restrictionCheckFailed = true;
                         console.error('[GROUP RESTRICTION CHECK]:', error);
+                        continue;
                     }
-                    if (restrictionCheckFailed) continue;
                     if (restriction) {
                         const ownerManagementCommand = parsed?.cleanCmd === 'gpgus' &&
                             isOwnerPerm(sock, msg, rawMsg);
@@ -577,12 +567,11 @@ export function handler(sock: WASocket) {
                         }
                     }
                 }
-                const allowDownloaderLink = Boolean(
-                    parsed &&
-                    commandMap.has(parsed.cleanCmd) &&
-                    isSupportedDownloaderLink(parsed.cleanCmd, text)
-                );
-                if (await handleAntilink(sock, msg, rawMsg, text, allowDownloaderLink)) continue;
+                if (checkLink) {
+                    const allowed = parsed && commandMap.has(parsed.cleanCmd) &&
+                        isSupportedDownloaderLink(parsed.cleanCmd, text);
+                    if (await handleAntilink(sock, msg, rawMsg, text, Boolean(allowed))) continue;
+                }
                 if (!parsed || !runFn) continue;
                 const { cleanCmd, usedPrefix } = parsed;
 
