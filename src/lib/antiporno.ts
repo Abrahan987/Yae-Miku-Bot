@@ -14,7 +14,7 @@ const analyzing = new Set<string>();
 const scanned = new LRUCache<string, true>({ max: 2000, ttl: 120_000 });
 const maxSize = 10 * 1024 * 1024;
 export const minScore = 60;
-export const stickerMinScore = 38;
+export const stickerMinScore = 80;
 type MediaKind = 'image' | 'sticker' | 'video';
 
 export function isAntipornoEnabled(group: string) {
