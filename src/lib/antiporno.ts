@@ -13,7 +13,7 @@ const jobs = new Map<string, AbortController>();
 const analyzing = new Set<string>();
 const scanned = new LRUCache<string, true>({ max: 2000, ttl: 120_000 });
 const maxSize = 10 * 1024 * 1024;
-const minScore = 90;
+export const minScore = 60;
 
 export function isAntipornoEnabled(group: string) {
     return getSetting(`antiporno:${group}`) === '1';
@@ -28,11 +28,19 @@ export function setAntiporno(group: string, enabled: boolean) {
     }
 }
 
+function meetsThreshold(value: unknown): boolean {
+    if (typeof value === 'string' && /^\d+(?:[.,]\d+)?\s*%?$/.test(value.trim())) {
+        value = Number(value.trim().replace('%', '').replace(',', '.'));
+    }
+    return typeof value === 'number' && value >= minScore && value <= 100;
+}
+
 export function isExplicit(data: any): boolean {
-    if (data?.status !== true || data.analysis?.is_nsfw !== true || data.analysis.flag === 'SAFE') return false;
+    const analysis = data?.analysis;
+    if (data?.status !== true || analysis?.is_nsfw !== true || analysis.flag === 'SAFE') return false;
+    if (analysis.confidence != null) return meetsThreshold(analysis.confidence);
     return Array.isArray(data.raw_scores) && data.raw_scores.some((item: any) =>
-        (item?.label === 'Porn' || item?.label === 'Hentai') &&
-        Number.isFinite(item.score) && item.score >= minScore && item.score <= 100
+        (item?.label === 'Porn' || item?.label === 'Hentai') && meetsThreshold(item.score)
     );
 }
 

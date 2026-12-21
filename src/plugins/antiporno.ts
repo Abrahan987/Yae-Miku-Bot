@@ -1,4 +1,4 @@
-import { isAntipornoEnabled, setAntiporno } from '../lib/antiporno.ts';
+import { isAntipornoEnabled, minScore, setAntiporno } from '../lib/antiporno.ts';
 import { deco, warn } from '../lib/perms.ts';
 
 export const command = ['antiporno'];
@@ -11,12 +11,12 @@ export default async function (_sock: any, msg: any, extra: any) {
     if (!extra?.isAdmin) return msg.reply(warn.admin());
     const reply = (body: string) => msg.reply(deco('𝙰𝙽𝚃𝙸𝙿𝙾𝚁𝙽𝙾', body));
     const mode = (extra.args || []).join(' ').toLowerCase();
-    const info = '🍓 Las imágenes, stickers, GIF y videos de miembros se envían a Stellar para su análisis. Se excluyen los archivos de una sola vista.';
+    const info = `🍓 Envío a Stellar imágenes, stickers, GIF y videos de hasta 10 MB. Elimino los que marque como NSFW con un *${minScore} %* de confianza o más.\n> Se excluyen admins, owner y archivos de una sola vista.`;
     if (mode === 'on') {
         if (!extra.isBotAdmin) return msg.reply(warn.botAdmin());
         if (!global.key) return reply('🪷 Falta configurar la clave de Stellar.');
         setAntiporno(msg.from, true);
-        return reply(`🪷 Filtro *activado* en este grupo.\n\n${info}\n> Eliminaré el contenido explícito detectado y avisaré al usuario sin expulsarlo.`);
+        return reply(`🪷 Filtro *activado* en este grupo.\n\n${info}\n> Avisaré al usuario sin expulsarlo.`);
     }
     if (mode === 'off') {
         setAntiporno(msg.from, false);
