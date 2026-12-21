@@ -14,6 +14,8 @@ const analyzing = new Set<string>();
 const scanned = new LRUCache<string, true>({ max: 2000, ttl: 120_000 });
 const maxSize = 10 * 1024 * 1024;
 export const minScore = 60;
+export const stickerMinScore = 48;
+type MediaKind = 'image' | 'sticker' | 'video';
 
 export function isAntipornoEnabled(group: string) {
     return getSetting(`antiporno:${group}`) === '1';
@@ -28,23 +30,24 @@ export function setAntiporno(group: string, enabled: boolean) {
     }
 }
 
-function meetsThreshold(value: unknown): boolean {
+function meetsThreshold(value: unknown, threshold: number): boolean {
     if (typeof value === 'string' && /^\d+(?:[.,]\d+)?\s*%?$/.test(value.trim())) {
         value = Number(value.trim().replace('%', '').replace(',', '.'));
     }
-    return typeof value === 'number' && value >= minScore && value <= 100;
+    return typeof value === 'number' && value >= threshold && value <= 100;
 }
 
-export function isExplicit(data: any): boolean {
+export function isExplicit(data: any, kind: MediaKind = 'image'): boolean {
+    const threshold = kind === 'sticker' ? stickerMinScore : minScore;
     const analysis = data?.analysis;
     if (data?.status !== true || analysis?.is_nsfw !== true || analysis.flag === 'SAFE') return false;
-    if (analysis.confidence != null) return meetsThreshold(analysis.confidence);
+    if (analysis.confidence != null) return meetsThreshold(analysis.confidence, threshold);
     return Array.isArray(data.raw_scores) && data.raw_scores.some((item: any) =>
-        (item?.label === 'Porn' || item?.label === 'Hentai') && meetsThreshold(item.score)
+        (item?.label === 'Porn' || item?.label === 'Hentai') && meetsThreshold(item.score, threshold)
     );
 }
 
-async function readMedia(media: any, type: 'image' | 'sticker' | 'video', signal: AbortSignal) {
+async function readMedia(media: any, type: MediaKind, signal: AbortSignal) {
     if (!media.mediaKey || !media.directPath?.startsWith('/') || Number(media.fileLength) > maxSize) return;
     const stream = await downloadContentFromMessage({ ...media, url: undefined }, type, { timeoutMs: 12000 });
     let size = 0;
@@ -68,14 +71,14 @@ async function readMedia(media: any, type: 'image' | 'sticker' | 'video', signal
     return { bytes: preview, mime: 'image/jpeg', ext: 'jpg' };
 }
 
-async function detect(file: { bytes: Buffer; mime: string; ext: string }, signal: AbortSignal) {
+async function detect(file: { bytes: Buffer; mime: string; ext: string }, kind: MediaKind, signal: AbortSignal) {
     const form = new FormData();
     form.append('file', new Blob([new Uint8Array(file.bytes)], { type: file.mime }), 'media.' + file.ext);
     const { data } = await axios.post('https://api.stellarwa.xyz/nsfw/detect', form, {
         params: { key: global.key, method: 'local', second: 1 },
         signal, timeout: 15000, maxRedirects: 0, maxContentLength: 65536, maxBodyLength: maxSize + 8192
     });
-    return isExplicit(data);
+    return isExplicit(data, kind);
 }
 
 const admin = (p: any) => p?.admin === 'admin' || p?.admin === 'superadmin';
@@ -110,7 +113,7 @@ export function reviewGroupMedia(
         try {
             const file = await readMedia(media, kind, signal);
             if (!file || !allowed()) return;
-            const explicit = await detect(file, signal);
+            const explicit = await detect(file, kind, signal);
             if (!allowed()) return;
             if (!explicit) {
                 scanned.set(id, true);
