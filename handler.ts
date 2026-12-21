@@ -7,6 +7,7 @@ import { getUser, getGroup, updateUser, incrementCommandCount, incrementMessageC
 import { commandMap, pluginData } from '#loader';
 import { findActivePrimarySocket, handoffPrimaryIfInactive } from './src/lib/botcontext.ts';
 import { isAntilinkEnabled, containsLink, containsWhatsappLink } from './src/lib/antilink.ts';
+import { reviewGroupMedia } from './src/lib/antiporno.ts';
 import { handleJoinRequest } from './src/lib/join-requests.ts';
 import { getWelcomeConfig, sendWelcome, type WelcomeKind } from './src/lib/welcome.ts';
 import { handleGachaAccept, touchUser, getRoll } from './src/lib/gacha.ts';
@@ -528,6 +529,12 @@ export function handler(sock: WASocket) {
                     }
                 }
                 if (msg?.isGroup && !rawMsg.key.fromMe) countMessage(msg.from, msg.sender, msgId);
+                if (msg?.isGroup && !rawMsg.key.fromMe &&
+                    (msg.type === 'imageMessage' || msg.type === 'stickerMessage' || msg.type === 'videoMessage')) {
+                    reviewGroupMedia(sock, msg, rawMsg,
+                        () => getGroupMetadata(sock, jid),
+                        () => isPrimaryBot(sock, getPrimary(jid)));
+                }
                 if (!msg?.body) continue;
                 const text = msg.body.trim();
                 if (!text) continue;

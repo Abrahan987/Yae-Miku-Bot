@@ -119,12 +119,18 @@ export async function sendNsfwMedia(
         return;
     }
 
+    if (getSetting(`antiporno:${msg.from}`) === '1') {
+        await msg.reply('🪷 Los comandos NSFW están bloqueados mientras *antiporno* esté activo.');
+        return;
+    }
+
     if (getSetting(`nsfw:${msg.from}`) !== '1') {
         await msg.reply('🔞 Los comandos NSFW están desactivados en este grupo. Un administrador puede activarlos con *.nsfw on*.');
         return;
     }
 
     const { buffer, mime } = await getMedia(endpoint);
+    if (getSetting(`antiporno:${msg.from}`) === '1') return;
     await sock.sendMessage(
         msg.from,
         mime.startsWith('video/')
