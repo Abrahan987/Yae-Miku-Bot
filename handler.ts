@@ -7,6 +7,7 @@ import { getUser, getGroup, updateUser, incrementCommandCount, incrementMessageC
 import { commandMap, pluginData } from '#loader';
 import { findActivePrimarySocket, handoffPrimaryIfInactive } from './src/lib/botcontext.ts';
 import { isAntilinkEnabled, containsLink, containsWhatsappLink } from './src/lib/antilink.ts';
+import { handleJoinRequest } from './src/lib/join-requests.ts';
 import { getWelcomeConfig, sendWelcome, type WelcomeKind } from './src/lib/welcome.ts';
 import { handleGachaAccept, touchUser, getRoll } from './src/lib/gacha.ts';
 import { LRUCache } from 'lru-cache';
@@ -400,6 +401,21 @@ export function handler(sock: WASocket) {
         handoffPrimaryIfInactive(chatId, sock);
         return getPrimary(chatId);
     }
+
+    on('group.join-request', async (event: any) => {
+        try {
+            await handleJoinRequest(sock, event, async group => {
+                const primary = getPrimary(group);
+                if (primary && !isPrimaryBot(sock, primary) && findActivePrimarySocket(primary)) return false;
+                const metadata = await getGroupMetadata(sock, group);
+                const bot = findParticipant(metadata?.participants || [], sock.user?.id, (sock.user as any)?.lid);
+                return bot?.admin === 'admin' || bot?.admin === 'superadmin';
+            }, group => !getGroupRestriction(group) && !isBotMuted(sock, group) &&
+                isPrimaryBot(sock, resolveGroupPrimary(group)));
+        } catch (error: any) {
+            console.error('[AUTOACEPTAR]', error?.output?.statusCode || error?.name || 'Error');
+        }
+    });
 
     on('group-participants.update', async (update: any) => {
         try {
