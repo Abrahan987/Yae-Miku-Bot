@@ -109,9 +109,10 @@ function cleanJid(jid: string = ''): string {
     return jid.replace(/:\d+/, '').split('@')[0];
 }
 
-async function followMainChannel(
+async function checkMainChannel(
     sock: any,
-    phone: string
+    phone: string,
+    newLogin: boolean
 ): Promise<void> {
     const channelJid = String((global as any).rcanal || '').trim();
 
@@ -119,6 +120,24 @@ async function followMainChannel(
 
     if (!channelJid.endsWith('@newsletter')) {
         console.error(`[SUBBOT ${phone} CHANNEL ERROR] JID de canal inválido: ${channelJid}`);
+        return;
+    }
+
+    if (!newLogin) {
+        try {
+            const data = await sock.newsletterMetadata('jid', channelJid);
+            if (activeBots.get(phone) !== sock) return;
+            const viewer = data?.id === channelJid ? data.viewer_metadata : undefined;
+            const role = String(viewer?.role || '').toUpperCase();
+            if (viewer?.is_subscribed === true || ['OWNER', 'ADMIN', 'SUBSCRIBER'].includes(role)) return;
+            if (viewer?.is_subscribed === false || role === 'GUEST') {
+                console.warn(`[SUBBOT ${phone} CANAL] WhatsApp indica que la cuenta no sigue ${channelJid}.`);
+                return;
+            }
+        } catch {}
+        if (activeBots.get(phone) === sock) {
+            console.warn(`[SUBBOT ${phone} CANAL] No se pudo comprobar la suscripción a ${channelJid}.`);
+        }
         return;
     }
 
@@ -285,6 +304,7 @@ export async function startSubBot(
     connecting.add(phone);
 
     const sessionPath = path.join(subsDir, phone);
+    let newLogin = false;
 
     const sentKeys: any[] = [];
     const ensureCurrent = () => sessionTokens.get(phone) === token;
@@ -333,6 +353,7 @@ export async function startSubBot(
             markOnlineOnConnect: false,
             syncFullHistory: false,
             fireInitQueries: false,
+            ...(state.creds.registered ? { autoFollowNewsletterOnConnect: false } : {}),
             generateHighQualityLinkPreview: false,
             getMessage: async () => undefined
         });
@@ -358,6 +379,7 @@ export async function startSubBot(
             ) return;
 
             const { connection, lastDisconnect, qr } = update;
+            if (update.isNewLogin && mainChat) newLogin = true;
 
             if (qr && isCode && !state.creds.registered) {
                 void sendSubBotPairingCode(
@@ -406,6 +428,7 @@ export async function startSubBot(
             }
 
             if (connection === 'open') {
+                if (activeBots.get(phone) === sock) return;
                 clearTimer(reconnectTimers, phone);
                 clearTimer(connectionTimers, phone);
 
@@ -419,7 +442,8 @@ export async function startSubBot(
                     `[SUB-BOT] Conectado: ${cleanJid(sock.user?.id)}`
                 );
 
-                void followMainChannel(sock, phone);
+                void checkMainChannel(sock, phone, newLogin);
+                newLogin = false;
 
                 try {
                     const ownerJid =
