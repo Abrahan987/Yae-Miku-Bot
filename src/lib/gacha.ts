@@ -33,6 +33,7 @@ db.exec(`
     );
 
     CREATE INDEX IF NOT EXISTS idx_gacha_claims_user ON gacha_claims (chatId, userJid);
+    CREATE INDEX IF NOT EXISTS idx_gacha_global_harem ON gacha_claims (userJid, charId);
 
     CREATE INDEX IF NOT EXISTS idx_gacha_pending_lids ON gacha_claims (chatId) WHERE userJid GLOB '*@lid';
 
@@ -473,6 +474,47 @@ async function gameIdentity(sock: any, chatId: string, jid: string, quotedId?: s
         if (matches.length === 1 && matches[0] === phone) mergeGacha(chatId, lid, phone);
     }
     return phone;
+}
+
+const pendingLids = db.prepare("SELECT 1 FROM gacha_claims WHERE userJid GLOB '*@lid' LIMIT 1");
+const globalClaims = db.prepare(`
+    SELECT c.charId, COUNT(*) AS copies, v.value
+    FROM gacha_claims c LEFT JOIN gacha_chars v ON v.charId = c.charId
+    WHERE c.userJid IN (SELECT value FROM json_each(?))
+    GROUP BY c.charId
+    ORDER BY c.charId
+`);
+
+export async function getGlobalHarem(sock: any, userJid: string) {
+    const ids = [userJid];
+    if (isPhone(userJid)) {
+        const lids = knownUserAddresses(userJid).filter(isLid);
+        if (!lids.length && pendingLids.get()) {
+            const main = getMainSocket();
+            const lid = await linkedAddress(sock, userJid)
+                || (main && main !== sock && await linkedAddress(main, userJid));
+            if (lid && !knownUserAddresses(lid).some(id => isPhone(id) && id !== userJid)) {
+                rememberLidMapping({ lid, pn: userJid });
+                lids.push(lid);
+            }
+        }
+        for (const lid of lids) {
+            const phones = knownUserAddresses(lid).filter(isPhone);
+            if (phones.length === 1 && phones[0] === userJid) ids.push(lid);
+        }
+    }
+
+    const { byId } = getCatalog();
+    const rows = globalClaims.all(JSON.stringify(ids)).map(row => {
+        const char = byId.get(String(row.charId));
+        return {
+            name: char?.name || `ID:${row.charId}`,
+            value: Number(row.value ?? char?.value ?? 0),
+            copies: Number(row.copies)
+        };
+    });
+    const count = rows.reduce((sum, row) => sum + row.copies, 0);
+    return { rows, count };
 }
 
 export async function resolveTarget(sock: any, msg: any, participants?: any[]): Promise<string | null> {
