@@ -1,9 +1,30 @@
 import sharp from 'sharp'
+import webp from 'node-webpmux'
 import { displayUserName } from '../lib/display-name.ts'
 
 export const command = ['qc', 'quote']
 export const category = 'stickers'
 export const description = 'Convierte un mensaje en sticker con nombre y foto.'
+
+async function addExif(buffer: Buffer, packname: string, author: string, emoji = '💬'): Promise<Buffer> {
+    const img = new (webp as any).Image();
+    await img.load(buffer);
+
+    const json = {
+        'sticker-pack-id': `yae-miku-${Date.now()}`,
+        'sticker-pack-name': packname,
+        'sticker-pack-publisher': author,
+        emojis: [emoji]
+    };
+
+    const exifAttr = Buffer.from([0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00, 0x41, 0x57, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x16, 0x00, 0x00, 0x00]);
+    const jsonBuff = Buffer.from(JSON.stringify(json), 'utf-8');
+    const exif = Buffer.concat([exifAttr, jsonBuff]);
+    exif.writeUIntLE(jsonBuff.length, 14, 4);
+
+    img.exif = exif;
+    return await img.save(null);
+}
 
 export default async function (sock: any, msg: any, extra: any) {
     const q = msg.quoted
@@ -52,5 +73,9 @@ export default async function (sock: any, msg: any, extra: any) {
     const bubble = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" font-family="sans-serif"><rect x="96" y="' + top + '" width="412" height="' + height + '" rx="24" fill="#202c33"/><text x="116" y="' + (top + 42) + '" font-size="28" font-weight="bold" fill="#ff7ab2">' + esc(Array.from(name).slice(0, 20).join('')) + '</text>' + lines.map((l: string, i: number) => '<text x="116" y="' + (top + 90 + i * 40) + '" font-size="30" fill="#fff">' + esc(l) + '</text>').join('') + '</svg>')
 
     const sticker = await sharp(bubble).composite([{ input: avatar, left: 6, top }]).webp().toBuffer()
-    await sock.sendMessage(msg.from, { sticker })
+    // Misma marca de agua que .s y .sa
+    const namebot = (global as any).namebot || 'Yae Miku Bot'
+    const creator = (global as any).nmcreador || ''
+    const marked = await addExif(sticker, namebot, `Creador: ${creator}\nUsuario: ${msg.pushName || 'Usuario'}`)
+    await sock.sendMessage(msg.from, { sticker: marked }, { quoted: msg })
 }
