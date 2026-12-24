@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { y2mate, y2mateHeaders } from '../lib/y2mate.ts'
+import yts from 'yt-search'
 import { playAudioCache, type CachedAudio } from '../lib/play_cache.ts'
 
 export const command = ['play', 'mp3', 'ytmp3', 'ytaudio', 'playaudio']
@@ -25,6 +25,63 @@ const headers = {
     Accept: '*/*'
 }
 
+// Scraper de y2mate.lt (su conversor real es cnv.cx) y búsqueda. play2.ts también los usa.
+const Y2MATE_API = 'https://cnv.cx/v2'
+const FRAME_ORIGIN = 'https://frame.y2meta-uk.com'
+
+export const y2mateHeaders = {
+    'User-Agent': 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36',
+    Origin: FRAME_ORIGIN,
+    Referer: `${FRAME_ORIGIN}/`,
+    Accept: '*/*'
+}
+
+export async function y2mate(videoId: string, format: 'mp3' | 'mp4', quality = format === 'mp3' ? 128 : 720) {
+    const keyResponse = await fetch(`${Y2MATE_API}/sanity/key?id=${encodeURIComponent(videoId)}`, {
+        headers: { ...y2mateHeaders, 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(20000)
+    })
+    if (!keyResponse.ok) throw new Error(`y2mate key HTTP ${keyResponse.status}`)
+    const { key } = await keyResponse.json() as { key?: string }
+    if (!key) throw new Error('y2mate no devolvió una key')
+
+    const response = await fetch(`${Y2MATE_API}/converter`, {
+        method: 'POST',
+        headers: { ...y2mateHeaders, 'Content-Type': 'application/x-www-form-urlencoded', key },
+        body: new URLSearchParams({
+            link: `https://youtu.be/${videoId}`,
+            format,
+            audioBitrate: String(format === 'mp3' ? quality : 128),
+            videoQuality: String(format === 'mp4' ? quality : 720),
+            filenameStyle: 'pretty',
+            vCodec: 'h264'
+        }),
+        signal: AbortSignal.timeout(60000)
+    })
+    if (!response.ok) throw new Error(`y2mate converter HTTP ${response.status}`)
+    const data = await response.json() as { url?: string; filename?: string }
+    if (!data.url?.startsWith('https://')) throw new Error('y2mate no devolvió un enlace')
+
+    return { url: data.url, filename: data.filename }
+}
+
+const toVideo = (video: any) => ({
+    title: video.title,
+    url: video.url,
+    author: { name: video.author?.name || 'Desconocido' },
+    duration: video.timestamp || 'N/A',
+    views: video.views ?? 'N/A'
+})
+
+export async function findVideos(query: string) {
+    const { videos } = await yts(query)
+    return videos.slice(0, 5).map(toVideo)
+}
+
+export async function videoInfo(videoId: string) {
+    return toVideo(await yts({ videoId }))
+}
+
 function getVideoId(input: string): string | null {
     const match = input.match(
         /(?:youtube\.com\/(?:watch\?.*?v=|shorts\/|embed\/|live\/|v\/)|youtu\.be\/)([\w-]{11})/i
@@ -38,29 +95,6 @@ function cleanTitle(title: string) {
         .replace(/[\\/:*?"<>|]/g, '')
         .trim()
         .slice(0, 150) || 'YouTube Audio'
-}
-
-async function searchVideo(query: string) {
-    const { data, status } = await axios.get(`${API}/search`, {
-        params: { query },
-        headers,
-        timeout: 20000,
-        validateStatus: () => true
-    })
-
-    console.log(`[PLAY] Stellar Search: HTTP ${status}`)
-
-    if (status !== 200) {
-        throw new Error(`Stellar Search HTTP ${status}`)
-    }
-
-    if (!data?.status || !Array.isArray(data.result)) {
-        throw new Error(data?.error || 'Respuesta de búsqueda inválida')
-    }
-
-    return data.result.filter((item: any) =>
-        typeof item?.url === 'string' && getVideoId(item.url)
-    )
 }
 
 async function saveAudioStream(
@@ -273,71 +307,6 @@ async function acquireAudio(videoId: string): Promise<CachedAudio> {
     return audio
 }
 
-async function searchYouTube(query: string) {
-    const response = await fetch(
-        `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&hl=es`,
-        {
-            headers: {
-                'User-Agent': headers['User-Agent'],
-                'Accept-Language': 'es-ES,es;q=0.9',
-                Cookie: 'CONSENT=YES+1; SOCS=CAI'
-            },
-            signal: AbortSignal.timeout(20000)
-        }
-    )
-
-    if (!response.ok) {
-        throw new Error(`YouTube respondió ${response.status}`)
-    }
-
-    const html = await response.text()
-    const match = html.match(/(?:\bytInitialData|window\[['"]ytInitialData['"]\])\s*=\s*(\{.+?\})\s*;?\s*<\/script>/s)
-
-    if (!match) {
-        throw new Error('No se pudo leer la página de resultados de YouTube')
-    }
-
-    const data = JSON.parse(match[1])
-    const sections =
-        data?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents || []
-    const results = []
-
-    for (const section of sections) {
-        for (const item of section?.itemSectionRenderer?.contents || []) {
-            const video = item.videoRenderer
-
-            if (!video?.videoId || !video.lengthText) continue
-
-            results.push({
-                title: video.title?.runs?.[0]?.text || 'YouTube Audio',
-                url: `https://youtu.be/${video.videoId}`,
-                author: {
-                    name: video.ownerText?.runs?.[0]?.text || 'Desconocido'
-                },
-                duration: video.lengthText?.simpleText || 'N/A',
-                views: video.viewCountText?.simpleText || 'N/A'
-            })
-
-            if (results.length >= 5) return results
-        }
-    }
-
-    return results
-}
-
-async function findVideos(query: string) {
-    try {
-        const results = await searchYouTube(query)
-
-        if (results.length) return results
-    } catch (error: any) {
-        console.error('[PLAY] Scraper de YouTube:', error.message)
-    }
-
-    console.log('[PLAY] Scraper sin resultados; usando Stellar como respaldo')
-    return searchVideo(query)
-}
-
 export default async function (
     sock: any,
     msg: any,
@@ -372,21 +341,12 @@ export default async function (
         let video: any
 
         if (directId) {
-            const results = await findVideos(directId).catch((error: any) => {
-                console.error('[PLAY] No se pudo obtener información del enlace:', error.message)
-                return []
+            video = await videoInfo(directId).catch((error: any) => {
+                console.warn('[PLAY] Sin información del enlace:', error.message)
+                return { url: `https://youtu.be/${directId}` }
             })
-
-            video = results.find(
-                (item: any) => getVideoId(item.url || '') === directId
-            ) || {
-                title: 'YouTube Audio',
-                url: `https://youtu.be/${directId}`
-            }
         } else {
-            const results = await findVideos(text)
-
-            video = results[0]
+            video = (await findVideos(text))[0]
         }
 
         if (!video) {
