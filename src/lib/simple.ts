@@ -819,3 +819,34 @@ export function nativeTag(jid: string, chatId: string, sock?: any, msg?: any): s
 export function nativeIds(jids: readonly string[], chatId: string, sock?: any, msg?: any): string[] {
     return createMentions(chatId, sock, msg).ids(jids);
 }
+
+const mentionFixed = new WeakSet<object>();
+
+/** Alinea los @numero del texto con los participantes del grupo para que no salga el LID suelto. */
+export function installMentionFix(sock: any): void {
+    if (mentionFixed.has(sock)) return;
+    mentionFixed.add(sock);
+    const send = sock.sendMessage.bind(sock);
+
+    sock.sendMessage = (chatId: string, content: any, options?: any) => {
+        const field = typeof content?.text === 'string' ? 'text'
+            : typeof content?.caption === 'string' ? 'caption' : '';
+        if (!field || !chatId?.endsWith('@g.us')) return send(chatId, content, options);
+
+        const tags = createMentions(chatId, sock);
+        const members = new Set((rosterSources.get(sock)?.(chatId) || []).flatMap(m => [m.id, m.lid, m.phoneNumber].map(personId)));
+        const original: string[] = content.mentions || [];
+        const mentions = new Set(tags.ids(original));
+
+        const value = content[field].replace(/@(\d{5,20})\b/g, (match: string, num: string) => {
+            const jid = original.find(id => id.split('@')[0].split(':')[0] === num) ||
+                [`${num}@lid`, `${num}@s.whatsapp.net`].find(id => members.has(id));
+            const fixed = jid && tags.ids([jid])[0];
+            if (!fixed) return match;
+            mentions.add(fixed);
+            return `@${fixed.split('@')[0]}`;
+        });
+
+        return send(chatId, { ...content, [field]: value, ...(mentions.size ? { mentions: [...mentions] } : {}) }, options);
+    };
+}
