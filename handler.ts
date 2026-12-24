@@ -2,7 +2,7 @@ import './config.ts';
 import type { WASocket } from 'baileys';
 import { serialize, UserJid, decodeJid, learnLid } from '#simple';
 import { rememberContacts, rememberGroupParticipants, rememberHistory, rememberLidMapping, rememberSender } from './src/lib/display-name.ts';
-import { createMentions, rememberMentionAddresses, setMentionRosterSource } from './src/lib/simple.ts';
+import { createMentions, installMentionFix, rememberMentionAddresses, setMentionRosterSource } from './src/lib/simple.ts';
 import { getUser, getGroup, updateUser, incrementCommandCount, incrementMessageCount, getSetting, isGroupUserMuted, getGroupRestriction, getPrimary, isPrivateModeEnabled, isBotMuted } from '#db';
 import { commandMap, pluginData } from '#loader';
 import { findActivePrimarySocket, handoffPrimaryIfInactive } from './src/lib/botcontext.ts';
@@ -373,6 +373,7 @@ async function resolveSenderLid(sock: any, chatId: string, sender: string, cache
 
 export function handler(sock: WASocket) {
     installMediaSendLimit(sock);
+    installMentionFix(sock);
     setMentionRosterSource(sock, (chatId) =>
         groupMetaCache.get(`${normalizeNumber(sock.user?.id || '')}:${chatId}`)?.metadata?.participants);
     if ((sock as any).ws?.isOpen) trackBotConnection(sock, 'open');
