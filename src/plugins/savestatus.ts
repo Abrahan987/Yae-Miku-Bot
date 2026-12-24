@@ -1,6 +1,5 @@
 import { downloadContentFromMessage } from 'baileys'
 
-// Busca una clave en cualquier nivel: el video puede venir envuelto (estado de grupo, temporal, etc.)
 function find(node: any, key: string, depth = 0): any {
     if (!node || typeof node !== 'object' || ArrayBuffer.isView(node) || depth > 8) return null
     if (node[key]) return node[key]
