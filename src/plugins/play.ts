@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import { y2mate, y2mateHeaders } from '../lib/y2mate.ts'
 import { playAudioCache, type CachedAudio } from '../lib/play_cache.ts'
 
 export const command = ['play', 'mp3', 'ytmp3', 'ytaudio', 'playaudio']
@@ -13,8 +14,6 @@ export const category = 'descargas'
 export const description = 'Busca y descarga canciones de YouTube.'
 
 const API = 'https://stellarwa.xyz/youtube'
-const Y2META_API = 'https://cnv.cx/v2'
-const FRAME_ORIGIN = 'https://frame.y2meta-uk.com'
 const MAX_AUDIO_BYTES = 128 * 1024 * 1024
 const TRANSFER_TIMEOUT = 3 * 60 * 1000
 const processing = new Set<string>()
@@ -23,13 +22,6 @@ const pendingDownloads = new Map<string, { promise: Promise<CachedAudio>; waiter
 const headers = {
     'User-Agent': 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36',
     Referer: 'https://stellarwa.xyz/youtube',
-    Accept: '*/*'
-}
-
-const y2metaHeaders = {
-    'User-Agent': headers['User-Agent'],
-    Origin: FRAME_ORIGIN,
-    Referer: `${FRAME_ORIGIN}/`,
     Accept: '*/*'
 }
 
@@ -181,71 +173,10 @@ async function downloadFromStellar(url: string, file: string) {
     return saveAudioResponse(response, file, 'Stellar')
 }
 
-async function getY2metaAudioUrl(videoId: string) {
-    const keyResponse = await fetch(
-        `${Y2META_API}/sanity/key?id=${encodeURIComponent(videoId)}`,
-        {
-            headers: {
-                ...y2metaHeaders,
-                'Content-Type': 'application/json'
-            },
-            signal: AbortSignal.timeout(20000)
-        }
-    )
-
-    if (!keyResponse.ok) {
-        throw new Error(`Y2meta sanity/key respondió ${keyResponse.status}`)
-    }
-
-    const keyData = await keyResponse.json() as { key?: string }
-
-    if (!keyData.key) {
-        throw new Error('Y2meta no devolvió una key')
-    }
-
-    const body = new URLSearchParams({
-        link: `https://youtu.be/${videoId}`,
-        format: 'mp3',
-        audioBitrate: '128',
-        videoQuality: '720',
-        filenameStyle: 'pretty',
-        vCodec: 'h264'
-    })
-
-    const converterResponse = await fetch(`${Y2META_API}/converter`, {
-        method: 'POST',
-        headers: {
-            ...y2metaHeaders,
-            'Content-Type': 'application/x-www-form-urlencoded',
-            key: keyData.key
-        },
-        body,
-        signal: AbortSignal.timeout(30000)
-    })
-
-    if (!converterResponse.ok) {
-        throw new Error(`Y2meta converter respondió ${converterResponse.status}`)
-    }
-
-    const converterData = await converterResponse.json() as { url?: string }
-
-    if (!converterData.url) {
-        throw new Error('Y2meta no devolvió un enlace de audio')
-    }
-
-    const audioUrl = new URL(converterData.url)
-
-    if (audioUrl.protocol !== 'https:') {
-        throw new Error('Y2meta devolvió un enlace de audio no seguro')
-    }
-
-    return audioUrl.toString()
-}
-
 async function downloadY2metaAudio(videoId: string, file: string) {
-    const url = await getY2metaAudioUrl(videoId)
+    const { url } = await y2mate(videoId, 'mp3')
     const response = await axios.get(url, {
-        headers: y2metaHeaders,
+        headers: y2mateHeaders,
         responseType: 'stream',
         timeout: 30000,
         signal: AbortSignal.timeout(TRANSFER_TIMEOUT),
