@@ -3,8 +3,9 @@ import { randomUUID } from 'node:crypto'
 import { createWriteStream, promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Transform } from 'node:stream'
+import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import { y2mate, y2mateHeaders, findVideos, videoInfo } from './play.ts'
 
 export const command = ['play2', 'mp4', 'ytmp4', 'ytvideo', 'playvideo']
 export const category = 'descargas'
@@ -35,28 +36,7 @@ function cleanTitle(title: string) {
         .slice(0, 150) || 'YouTube Video'
 }
 
-async function searchVideo(query: string) {
-    const { data, status } = await axios.get(`${API}/search`, {
-        params: { query },
-        headers,
-        timeout: 20000,
-        validateStatus: () => true
-    })
-
-    console.log(`[PLAY2] Stellar Search: HTTP ${status}`)
-
-    if (status !== 200) {
-        throw new Error(`Stellar Search HTTP ${status}`)
-    }
-
-    if (!data?.status || !Array.isArray(data.result)) {
-        throw new Error(data?.error || 'Respuesta de búsqueda inválida')
-    }
-
-    return data.result
-}
-
-async function downloadVideo(url: string, file: string) {
+async function downloadFromStellar(url: string, file: string) {
     const response = await axios.get(API, {
         params: {
             format: 'mp4',
@@ -167,6 +147,56 @@ async function downloadVideo(url: string, file: string) {
     )
 }
 
+async function downloadFromY2mate(videoId: string, file: string, quality: number) {
+    const { url } = await y2mate(videoId, 'mp4', quality)
+    const signal = AbortSignal.timeout(300000)
+    const response = await fetch(url, { headers: y2mateHeaders, signal })
+    if (!response.ok || !response.body) throw new Error(`y2mate descarga HTTP ${response.status}`)
+
+    let size = 0
+    const limiter = new Transform({
+        transform(chunk, encoding, callback) {
+            size += chunk.length
+            if (size > MAX_SIZE) return callback(new Error('El video supera los 40 MB'))
+            callback(null, chunk)
+        }
+    })
+
+    await pipeline(Readable.fromWeb(response.body as any), limiter, createWriteStream(file), { signal })
+
+    const handle = await fs.open(file, 'r')
+    const head = Buffer.alloc(12)
+    try {
+        await handle.read(head, 0, head.length, 0)
+    } finally {
+        await handle.close()
+    }
+    if (size < 1024 || head.toString('ascii', 4, 8) !== 'ftyp') {
+        throw new Error('y2mate no entregó un MP4 válido')
+    }
+}
+
+async function downloadVideo(videoId: string, url: string, file: string) {
+    const providers: Array<[string, () => Promise<unknown>]> = [
+        ['Stellar', () => downloadFromStellar(url, file)],
+        ['y2mate 720p', () => downloadFromY2mate(videoId, file, 720)],
+        ['y2mate 360p', () => downloadFromY2mate(videoId, file, 360)]
+    ]
+    let lastError: unknown
+
+    for (const [name, download] of providers) {
+        try {
+            await download()
+            console.log(`[PLAY2] ${name} OK`)
+            return
+        } catch (error: any) {
+            console.warn(`[PLAY2] ${name}: ${error.message}`)
+            lastError = error
+        }
+    }
+    throw lastError
+}
+
 export default async function (
     sock: any,
     msg: any,
@@ -203,18 +233,12 @@ export default async function (
         let video: any
 
         if (directId) {
-            const results = await searchVideo(directId).catch(() => [])
-
-            video = results.find(
-                (item: any) => getVideoId(item.url || '') === directId
-            ) || {
-                title: 'YouTube Video',
-                url: `https://youtu.be/${directId}`
-            }
+            video = await videoInfo(directId).catch((error: any) => {
+                console.warn('[PLAY2] Sin información del enlace:', error.message)
+                return { url: `https://youtu.be/${directId}` }
+            })
         } else {
-            const results = await searchVideo(text)
-
-            video = results[0]
+            video = (await findVideos(text))[0]
         }
 
         if (!video) {
@@ -258,9 +282,9 @@ export default async function (
             { quoted }
         ).catch(() => msg.reply(infoText)).catch(() => {})
 
-        console.log(`[PLAY2] Descargando desde Stellar: ${url}`)
+        console.log(`[PLAY2] Descargando: ${url}`)
 
-        await downloadVideo(url, file)
+        await downloadVideo(videoId, url, file)
 
         await sock.sendMessage(
             msg.from,
@@ -277,7 +301,7 @@ export default async function (
         )
 
     } catch (error: any) {
-        console.error('[PLAY2] Stellar:', error.message)
+        console.error('[PLAY2] Error:', error.message)
 
         await msg.reply(
             `🍥 No se pudo descargar o enviar el video.\n\n${error.message}`
