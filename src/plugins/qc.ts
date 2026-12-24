@@ -2,7 +2,7 @@ import sharp from 'sharp'
 import { displayUserName } from '../lib/display-name.ts'
 
 export const command = ['qc', 'quote']
-export const category = 'utils'
+export const category = 'stickers'
 export const description = 'Convierte un mensaje en sticker con nombre y foto.'
 
 export default async function (sock: any, msg: any, extra: any) {
