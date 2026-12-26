@@ -2,6 +2,7 @@ import './config.ts';
 import type { WASocket } from 'baileys';
 import { serialize, UserJid, decodeJid, learnLid } from '#simple';
 import { rememberContacts, rememberGroupParticipants, rememberHistory, rememberLidMapping, rememberSender } from './src/lib/display-name.ts';
+import { handleCalls } from './src/plugins/antillamada.ts';
 import { createMentions, installMentionFix, rememberMentionAddresses, setMentionRosterSource } from './src/lib/simple.ts';
 import { getUser, getGroup, updateUser, incrementCommandCount, incrementMessageCount, getSetting, isGroupUserMuted, getGroupRestriction, getPrimary, isPrivateModeEnabled, isBotMuted } from '#db';
 import { commandMap, pluginData } from '#loader';
@@ -35,6 +36,10 @@ function socketId(sock: object): number {
         socketIds.set(sock, id);
     }
     return id;
+}
+
+export async function cachedGroupMetadata(sock: any, jid: string) {
+    return (await getGroupMetadata(sock, jid)) || undefined;
 }
 
 export function invalidateGroupCache(chatId: string): void {
@@ -380,6 +385,7 @@ export function handler(sock: WASocket) {
     if (!(sock as any).subbotPhone) setMainSocket(sock);
     const on = (name: string, fn: (...args: any[]) => any) =>
         (sock.ev as any).on(name, (...args: any[]) => runWithBot(sock, () => fn(...args)));
+    on('call', (calls: any[]) => handleCalls(sock, calls));
 
     on('connection.update', ({ connection }: any) => trackBotConnection(sock, connection));
     const safelyRecord = (record: (data: any) => void) => (data: any) => {
@@ -418,6 +424,8 @@ export function handler(sock: WASocket) {
             console.error('[AUTOACEPTAR]', error?.output?.statusCode || error?.name || 'Error');
         }
     });
+
+    on('groups.update', (updates: any[]) => updates.forEach(u => invalidateGroupCache(u.id)));
 
     on('group-participants.update', async (update: any) => {
         try {
