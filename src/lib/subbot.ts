@@ -10,7 +10,7 @@ import makeWASocket, {
     Browsers
 } from 'baileys';
 import qrcode from 'qrcode';
-import { handler } from '#handler';
+import { handler, cachedGroupMetadata } from '#handler';
 import { commandMap } from '#loader';
 import { makeBaileysSignalRepository } from './botcontext.ts';
 import { initializeSubBotConfig } from './subbot_config.ts';
@@ -338,6 +338,7 @@ export async function startSubBot(
         if (!ensureCurrent()) return;
 
         const sock: any = makeWASocket({
+            cachedGroupMetadata: (jid: string) => cachedGroupMetadata(sock, jid),
             version,
             logger,
             browser: Browsers.macOS('Safari'),
