@@ -195,8 +195,7 @@ function getCategories(pluginData: any): MenuCategory[] {
 const bold = (text: string) =>
     Array.from(text.normalize('NFD')).map(c => /[A-Z]/.test(c) ? String.fromCodePoint(0x1d5d4 + c.charCodeAt(0) - 65) : c).join('')
 
-const getMenuHeader = (botName: string) => `  𓈒  ࣪  🍓  ֹ  ୨୧  ֹ  🍓  ࣪  𓈒
-      ${botName.toUpperCase()}˙ᰨᰍ
+const getMenuHeader = (botName?: string) => `  𓈒  ࣪  🍓  ֹ  ୨୧  ֹ  🍓  ࣪  𓈒${botName ? `\n      ${botName}` : ''}
   ︶꒷︶꒷꒦꒷︶꒷︶
 
   𖥔 𝗛𝗼𝗹𝗮, 𝗯𝗶𝗲𝗻𝘃𝗲𝗻𝗶𝗱𝗼 𝗮𝗹
@@ -394,7 +393,7 @@ export default async function (
     ) => {
         const header =
             proto.Message.InteractiveMessage.Header.create({
-                title: botName.toUpperCase(),
+                title: botName,
                 hasMediaAttachment:
                     Boolean(media?.imageMessage || media?.videoMessage),
                 imageMessage: media?.imageMessage,
@@ -407,7 +406,7 @@ export default async function (
 
                 body:
                     proto.Message.InteractiveMessage.Body.create({
-                        text: `${getMenuHeader(botName)}\n\n  ╭𓂃 🪷 Toca *Mostrar comandos*\n  ┆ ୨୧ y elige una categoría\n  ╰──── ⊹ ࣪ ˖\n\n  𖥔 Sin botón: *${prefix}menu texto*`
+                        text: `${getMenuHeader()}\n\n  ╭𓂃 🪷 Toca *Mostrar comandos*\n  ┆ ୨୧ y elige una categoría\n  ╰──── ⊹ ࣪ ˖\n\n  𖥔 Sin botón: *${prefix}menu texto*`
                     }),
 
                 footer:
