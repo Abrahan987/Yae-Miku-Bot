@@ -1,4 +1,3 @@
-
 import './config.ts';
 import makeWASocket, {
     useMultiFileAuthState,
@@ -19,7 +18,7 @@ import { configureTemporaryStorage } from './src/lib/botcontext.ts';
 import { makeBaileysSignalRepository } from './src/lib/botcontext.ts';
 import { loadDB } from '#db';
 import { loadPlugins, watchPlugins } from '#loader';
-import { handler } from '#handler';
+import { handler, cachedGroupMetadata } from '#handler';
 import { restoreSubBots } from './src/lib/subbot.ts';
 
 process.env.npm_config_allow_git = 'root';
@@ -287,6 +286,7 @@ ${rosa}─────── ❀ ───────${reset}
         }
 
         const sock = makeWASocket({
+            cachedGroupMetadata: (jid: string) => cachedGroupMetadata(sock, jid),
             logger: P({
                 level: 'silent'
             }) as any,
