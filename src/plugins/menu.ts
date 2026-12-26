@@ -2,6 +2,7 @@ import {
     proto,
     type BinaryNode,
     isJidGroup,
+    getDevice,
     generateWAMessageFromContent,
     prepareWAMessageMedia
 } from 'baileys';
@@ -192,38 +193,24 @@ function getCategories(pluginData: any): MenuCategory[] {
 }
 
 const bold = (text: string) =>
-    Array.from(text).map(c => /[A-Z]/.test(c) ? String.fromCodePoint(0x1d5d4 + c.charCodeAt(0) - 65) : c).join('')
+    Array.from(text.normalize('NFD')).map(c => /[A-Z]/.test(c) ? String.fromCodePoint(0x1d5d4 + c.charCodeAt(0) - 65) : c).join('')
 
-function buildMenu(
-    categories: MenuCategory[],
-    botName: string,
-    prefix: string,
-    user: string,
-    detailed: boolean
-): string {
-    const blocks = categories.map(category => {
-        const lines = category.items.flatMap(item => {
-            if (detailed) return [`┆ ୨୧ *${item.commands.map(c => prefix + c).join(' • ')}*\n┆    ${item.description}`]
-            // Un solo plugin de stickers trae varios comandos distintos: se muestran todos
-            const names = category.key === 'stickers' ? item.commands : item.commands.slice(0, 1)
-            return names.map(c => `┆ ୨୧ ${prefix}${c}`)
-        })
-
-        return `╭𓂃 ${category.emoji} ${bold(category.title.normalize('NFD'))}\n${lines.join('\n')}\n╰──── ⊹ ࣪ ˖`
-    })
-
-    const help = detailed
-        ? `𖥔 Vuelve con *${prefix}menu*`
-        : `𖥔 Detalles: *${prefix}menu stickers*`
-
-    return `  𓈒  ࣪  🍓  ֹ  ୨୧  ֹ  🍓  ࣪  𓈒
+const getMenuHeader = (botName: string) => `  𓈒  ࣪  🍓  ֹ  ୨୧  ֹ  🍓  ࣪  𓈒
       ${botName.toUpperCase()}˙ᰨᰍ
   ︶꒷︶꒷꒦꒷︶꒷︶
 
-  𖥔 𝗛𝗼𝗹𝗮, ${user} 𝜗𝜚
-  ${help}
+  𖥔 𝗛𝗼𝗹𝗮, 𝗯𝗶𝗲𝗻𝘃𝗲𝗻𝗶𝗱𝗼 𝗮𝗹
+  𝗺𝗲𝗻𝘂́ 𝗱𝗲𝗹 𝗯𝗼𝘁 𝜗𝜚`
 
-${blocks.join('\n\n')}`
+const menuFooter = `  ︶꒷︶꒷꒦꒷︶꒷︶
+  𓈒  ࣪  🍓  ֹ  ୨୧  ֹ  🍓  ࣪  𓈒`
+
+function renderCategory(category: MenuCategory, prefix: string): string {
+    const lines = category.items.map(item => {
+        const names = category.key === 'stickers' ? item.commands : item.commands.slice(0, 2)
+        return `┆ ୨୧ *${names.map(c => prefix + c).join(' • ')}*\n┆    ${item.description}`
+    })
+    return `╭𓂃 ${category.emoji} ${bold(category.title)}\n${lines.join('\n')}\n╰──── ⊹ ࣪ ˖`
 }
 
 async function withBanner<T>(
@@ -250,7 +237,17 @@ async function withBanner<T>(
     return null;
 }
 
-async function sendStyledMenu(sock: any, msg: any, remoteJid: string, text: string, contextInfo: any) {
+async function sendTextMenu(
+    sock: any,
+    msg: any,
+    remoteJid: string,
+    categories: MenuCategory[],
+    botName: string,
+    prefix: string,
+    contextInfo: any
+) {
+    const text = `${getMenuHeader(botName)}\n\n${categories.map(c => renderCategory(c, prefix)).join('\n\n')}\n\n${menuFooter}`
+
     const sent = await withBanner(sock, banner =>
         sock.sendMessage(remoteJid, { ...banner, caption: text, contextInfo }, { quoted: msg }))
     if (sent) return sent.result
@@ -296,14 +293,38 @@ export default async function (
 
     const prefix = getPrefix();
 
-    const sender: string = msg.sender || msg.key?.participant || remoteJid
-    const context = { ...contextInfo, mentionedJid: [sender] }
+    const device = msg.key?.id
+        ? getDevice(msg.key.id)
+        : 'unknown';
 
-    const show = (list: MenuCategory[], detailed: boolean) =>
-        sendStyledMenu(sock, msg, remoteJid,
-            buildMenu(list, botName, prefix, `@${sender.split('@')[0]}`, detailed), context)
+    const isIOS = device === 'ios';
 
-    const sendFallback = () => show(categories, false)
+    const sendFallback = () =>
+        sendTextMenu(sock, msg, remoteJid, categories, botName, prefix, contextInfo)
+
+    if (
+        selection === 'texto' ||
+        (!msg.isGroup && !selection) ||
+        (isIOS && !selection)
+    ) {
+        return sendFallback()
+    }
+
+    if (selection.startsWith('cat_')) {
+        const categoryKey = selection.slice(4);
+
+        const selected = categories.find(
+            item => item.key === categoryKey
+        );
+
+        if (!selected) {
+            return msg.reply(
+                '🍥 Esta categoría ya no está disponible.'
+            );
+        }
+
+        return sendTextMenu(sock, msg, remoteJid, [selected], botName, prefix, contextInfo)
+    }
 
     if (!categories.length) {
         return msg.reply(
@@ -311,12 +332,8 @@ export default async function (
         );
     }
 
-    // .menu muestra todo; .menu <categoría> la detalla; .menu lista abre el botón
-    if (selection !== 'lista') {
-        const wanted = selection.replace(/^cat_/, '')
-        const found = categories.find(item => item.key === wanted || (categoryConfig
-            .find(c => c.key === item.key)?.aliases.includes(wanted)))
-        return found ? show([found], true) : show(categories, false)
+    if (selection && selection !== 'lista') {
+        return sendFallback();
     }
 
     const rows = categories.map(item => ({
@@ -390,18 +407,13 @@ export default async function (
 
                 body:
                     proto.Message.InteractiveMessage.Body.create({
-                        text: `🍓͜ᩧ𑂳ᰍ  𝗛𝗼𝗹𝗮, 𝗯𝗶𝗲𝗻𝘃𝗲𝗻𝗶𝗱𝗼 𝗮𝗹
-𝗺𝗲𝗻𝘂́ 𝗽𝗿𝗶𝗻𝗰𝗶𝗽𝗮𝗹 𝗱𝗲𝗹 𝗯𝗼𝘁.
-
-🪷 Toca *Mostrar comandos* para abrir la lista y seleccionar una categoría.
-
-🍥 Si no aparece el botón, escribe *${prefix}menu*.`
+                        text: `${getMenuHeader(botName)}\n\n  ╭𓂃 🪷 Toca *Mostrar comandos*\n  ┆ ୨୧ y elige una categoría\n  ╰──── ⊹ ࣪ ˖\n\n  𖥔 Sin botón: *${prefix}menu texto*`
                     }),
 
                 footer:
                     proto.Message.InteractiveMessage.Footer.create({
                         text:
-                            '𐴲੭  ˙ 𓂃  🍥  𓂃  ˙'
+                            '︶꒷︶ ୨୧ ︶꒷︶'
                     }),
 
                 nativeFlowMessage:
