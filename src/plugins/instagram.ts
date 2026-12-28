@@ -4,7 +4,7 @@ export const command = ['instagram', 'ig', 'igdl'];
 export const category = 'descargas';
 export const description = 'Descarga videos de Instagram.';
 
-const API_URL = 'https://api.stellarwa.xyz';
+const API_URL = 'https://yae-media-api.onrender.com';
 
 export default async function (sock: any, msg: any, extra: any, db: any) {
     const url = extra.args.join(' ').trim();
@@ -33,11 +33,10 @@ export default async function (sock: any, msg: any, extra: any, db: any) {
         );
 
         const response = await axios.get(
-            `${API_URL}/dl/instagram`,
+            `${API_URL}/ig`,
             {
                 params: {
-                    url,
-                    key: global.key
+                    url
                 },
                 timeout: 60000,
                 headers: {
