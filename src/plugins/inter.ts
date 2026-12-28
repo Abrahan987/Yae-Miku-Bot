@@ -2,7 +2,24 @@ import { createMentions } from '../lib/simple.ts';
 import axios from 'axios';
 
 const API_KEY = 'proyectsV2';
-const BASE_URL = 'https://api.stellarwa.xyz/sfw/interaction';
+const MAIN_URL = 'https://api.stephany.shop/anime/interaction';
+const BACKUP_URL = 'https://api.stellarwa.xyz/sfw/interaction';
+async function download(url: string, params?: Record<string, string>): Promise<Buffer> {
+  const response = await axios.get(url, { params, responseType: 'arraybuffer', timeout: 20000 });
+  const buffer: Buffer = Buffer.from(response.data);
+  const type = String(response.headers?.['content-type'] || '');
+
+  if (type.includes('application/json')) {
+    const json = JSON.parse(buffer.toString('utf-8'));
+    const link = json?.result?.url || json?.result?.media || json?.result?.gif || json?.url || json?.result;
+    if (typeof link !== 'string') throw new Error('La API no devolvió un enlace');
+    return download(link);
+  }
+
+  if (!buffer.length) throw new Error('Archivo vacío');
+  if (buffer.toString('ascii', 4, 8) !== 'ftyp') throw new Error(`No es un MP4 (${type})`);
+  return buffer;
+}
 
 const symbols = ['(⁠◠⁠‿⁠◕⁠)', '˃͈◡˂͈', '૮(˶ᵔᵕᵔ˶)ა', '(づ｡◕‿‿◕｡)づ', '(✿◡‿◡)', '(꒪⌓꒪)', '(✿✪‿✪｡)', '(*≧ω≦)', '(✧ω◕)'];
 function getRandomSymbol() { return symbols[Math.floor(Math.random() * symbols.length)]; }
@@ -55,6 +72,27 @@ const captions: Record<string, (from: string, to: string) => string> = {
   smoke: (from, to) => from === to ? 'está fumando.' : `está fumando con`,
   spit: (from, to) => from === to ? 'escupe al suelo.' : `escupe a`,
   step: (from, to) => from === to ? 'da un pisotón.' : `pisa a`,
+  blowkiss: (from, to) => from === to ? 'lanza un beso al aire.' : `le lanza un beso a`,
+  call: (from, to) => from === to ? 'finge una llamada.' : `está llamando a`,
+  cold: (from, to) => from === to ? 'tiene frío.' : `pasa frío con`,
+  comfort: (from, to) => from === to ? 'se consuela solo.' : `consuela a`,
+  curious: (from, to) => from === to ? 'siente curiosidad.' : `mira con curiosidad a`,
+  dramatic: (from, to) => from === to ? 'hace un drama.' : `le hace un drama a`,
+  draw: (from, to) => from === to ? 'está dibujando.' : `está dibujando a`,
+  gaming: (from, to) => from === to ? 'está jugando.' : `está jugando con`,
+  heat: (from, to) => from === to ? 'tiene calor.' : `pasa calor con`,
+  peek: (from, to) => from === to ? 'está espiando.' : `espía a`,
+  poke: (from, to) => from === to ? 'se pica la mejilla.' : `le da un toque a`,
+  scream: (from, to) => from === to ? 'está gritando.' : `le grita a`,
+  sing: (from, to) => from === to ? 'está cantando.' : `le canta a`,
+  smug: (from, to) => from === to ? 'presume.' : `presume ante`,
+  sniff: (from, to) => from === to ? 'olfatea el aire.' : `olfatea a`,
+  snuggle: (from, to) => from === to ? 'se acurruca solo.' : `se acurruca junto a`,
+  stare: (from, to) => from === to ? 'mira fijamente a la nada.' : `mira fijamente a`,
+  talk: (from, to) => from === to ? 'habla solo.' : `habla con`,
+  thinkhard: (from, to) => from === to ? 'está pensando muy fuerte.' : `piensa mucho en`,
+  trip: (from, to) => from === to ? 'se tropezó.' : `le mete el pie a`,
+  yawn: (from, to) => from === to ? 'está bostezando.' : `bosteza junto a`,
 };
 
 const descriptions: Record<string, string> = {
@@ -105,9 +143,28 @@ const descriptions: Record<string, string> = {
   smoke: 'Fuma.',
   spit: 'Escupe a alguien.',
   step: 'Pisa a alguien.',
+  blowkiss: 'Lanza un beso.',
+  call: 'Haz una llamada.',
+  cold: 'Muestra que tienes frío.',
+  comfort: 'Consuela a alguien.',
+  curious: 'Muestra curiosidad.',
+  dramatic: 'Ponte dramático.',
+  draw: 'Dibuja.',
+  gaming: 'Juega videojuegos.',
+  heat: 'Muestra que tienes calor.',
+  peek: 'Espía a alguien.',
+  poke: 'Da un toque a alguien.',
+  scream: 'Grita.',
+  sing: 'Canta.',
+  smug: 'Presume.',
+  sniff: 'Olfatea.',
+  snuggle: 'Acurrúcate.',
+  stare: 'Mira fijamente.',
+  talk: 'Habla con alguien.',
+  thinkhard: 'Piensa intensamente.',
+  trip: 'Tropieza.',
+  yawn: 'Bosteza.',
 };
-
-// alias -> acción
 const commandAliases: Record<string, string> = {
   muak: 'kiss',
   beso: 'kiss',
@@ -140,8 +197,6 @@ export const command = [
   ...Object.keys(captions),
   ...Object.keys(commandAliases),
 ];
-
-// Cada acción aparece por separado en el menú
 export const menu = Object.keys(captions).map((action) => ({
   command: [
     action,
@@ -178,31 +233,10 @@ export default async function (sock: any, msg: any, extra: any) {
     const targetName = targetJid ? tags.tag(targetJid) : senderName;
     const descripcion = captions[currentCommand](senderName, targetName);
 
-    // La API devuelve el archivo (video/gif) directamente, no un JSON
-    const response = await axios.get(BASE_URL, {
-      params: { inter: currentCommand, key: API_KEY },
-      responseType: 'arraybuffer',
-      timeout: 20000,
+    const buffer = await download(MAIN_URL, { type: currentCommand }).catch((error: any) => {
+      console.warn('[INTER] Stephany falló, uso Stellar:', error.message);
+      return download(BACKUP_URL, { inter: currentCommand, key: API_KEY });
     });
-
-    const contentType = String(response.headers?.['content-type'] || '');
-    let buffer: Buffer = Buffer.from(response.data);
-
-    // Por si algún día responde JSON con una url
-    if (contentType.includes('application/json')) {
-      const json = JSON.parse(buffer.toString('utf-8'));
-      const fileUrl = json?.url || json?.result?.url || json?.result;
-      if (!fileUrl || typeof fileUrl !== 'string') {
-        console.error('[INTER] Respuesta JSON inesperada:', json);
-        return msg.reply(`⚠️ La API no devolvió un archivo para *${currentCommand}*.`);
-      }
-      const file = await axios.get(fileUrl, { responseType: 'arraybuffer', timeout: 20000 });
-      buffer = Buffer.from(file.data);
-    }
-
-    if (!buffer.length) {
-      return msg.reply(`⚠️ La API devolvió un archivo vacío para *${currentCommand}*.`);
-    }
 
     const symbol = getRandomSymbol();
     const caption = targetJid
