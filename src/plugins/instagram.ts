@@ -36,10 +36,11 @@ export default async function (sock: any, msg: any, extra: any, db: any) {
             `${API_URL}/ig`,
             {
                 params: {
-                    url
+                    url: url
                 },
                 timeout: 60000,
                 headers: {
+                    'Accept': 'application/json',
                     'Content-Type': 'application/json'
                 }
             }
@@ -47,17 +48,29 @@ export default async function (sock: any, msg: any, extra: any, db: any) {
 
         const data = response.data;
 
+        console.log('[INSTAGRAM API]', data);
+
+        if (!data) {
+            return msg.reply(
+                `⚠︎ 𝙻𝙰 𝙰𝙿𝙸 𝙽𝙾 𝙳𝙴𝚅𝙾𝙻𝚅𝙸Ó 𝚁𝙴𝚂𝙿𝚄𝙴𝚂𝚃𝙰`
+            );
+        }
+
         if (!data?.status || !Array.isArray(data?.result) || !data.result.length) {
+            console.error('[INSTAGRAM] Respuesta inválida:', data);
+
             return msg.reply(
                 `⚠︎ 𝙽𝙾 𝙿𝚄𝙳𝙴 𝙾𝙱𝚃𝙴𝙽𝙴𝚁 𝙴𝙻 𝚅Í𝙳𝙴𝙾`
             );
         }
 
         const video = data.result.find(
-            (item: any) => item.type === 'video'
+            (item: any) => item?.type === 'video' && item?.url
         );
 
         if (!video?.url) {
+            console.error('[INSTAGRAM] No se encontró video:', data.result);
+
             return msg.reply(
                 `⚠︎ 𝙻𝙰 𝙰𝙿𝙸 𝙽𝙾 𝙳𝙴𝚅𝙾𝙻𝚅𝙸Ó 𝚄𝙽 𝚅Í𝙳𝙴𝙾`
             );
@@ -102,10 +115,16 @@ export default async function (sock: any, msg: any, extra: any, db: any) {
                 quoted: msg
             }
         );
+
     } catch (error: any) {
         console.error(
             '[INSTAGRAM]',
-            error?.response?.status || error?.message || error
+            'STATUS:',
+            error?.response?.status,
+            'DATA:',
+            error?.response?.data,
+            'MESSAGE:',
+            error?.message
         );
 
         await msg.reply(
