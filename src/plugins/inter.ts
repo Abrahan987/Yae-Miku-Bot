@@ -41,6 +41,20 @@ const captions: Record<string, (from: string, to: string) => string> = {
   bonk: (from, to) => from === to ? 'se dio un bonk a sí mismo.' : `le dio un bonk a`,
   lick: (from, to) => from === to ? 'se lamió por curiosidad.' : `lamió a`,
   kill: (from, to) => from === to ? 'se autoeliminó en modo dramático.' : `asesinó a`,
+  bath: (from, to) => from === to ? 'se está bañando.' : `se está bañando con`,
+  bleh: (from, to) => from === to ? 'saca la lengua.' : `le saca la lengua a`,
+  coffee: (from, to) => from === to ? 'está tomando café.' : `toma café con`,
+  drunk: (from, to) => from === to ? 'se pasó de copas.' : `se emborrachó con`,
+  jump: (from, to) => from === to ? 'está saltando.' : `salta con`,
+  kisscheek: (from, to) => from === to ? 'manda un besito al aire.' : `le da un beso en la mejilla a`,
+  love: (from, to) => from === to ? 'se quiere mucho.' : `siente amor por`,
+  nope: (from, to) => from === to ? 'dice que no.' : `le dice que no a`,
+  push: (from, to) => from === to ? 'se tropezó solo.' : `empuja a`,
+  seduce: (from, to) => from === to ? 'se pone coqueto.' : `le coquetea a`,
+  shy: (from, to) => from === to ? 'se puso tímido.' : `se pone tímido con`,
+  smoke: (from, to) => from === to ? 'está fumando.' : `está fumando con`,
+  spit: (from, to) => from === to ? 'escupe al suelo.' : `escupe a`,
+  step: (from, to) => from === to ? 'da un pisotón.' : `pisa a`,
 };
 
 const descriptions: Record<string, string> = {
@@ -77,6 +91,20 @@ const descriptions: Record<string, string> = {
   bonk: 'Dale un bonk a alguien.',
   lick: 'Lame a alguien.',
   kill: 'Asesina a alguien (broma).',
+  bath: 'Toma un baño.',
+  bleh: 'Saca la lengua.',
+  coffee: 'Toma un café.',
+  drunk: 'Actúa como ebrio.',
+  jump: 'Salta.',
+  kisscheek: 'Da un beso en la mejilla.',
+  love: 'Muestra tu amor.',
+  nope: 'Di que no.',
+  push: 'Empuja a alguien.',
+  seduce: 'Coquetea con alguien.',
+  shy: 'Muestra tu timidez.',
+  smoke: 'Fuma.',
+  spit: 'Escupe a alguien.',
+  step: 'Pisa a alguien.',
 };
 
 // alias -> acción
@@ -96,6 +124,16 @@ const commandAliases: Record<string, string> = {
   correr: 'run',
   comer: 'eat',
   nom: 'eat',
+  banar: 'bath',
+  cafe: 'coffee',
+  ebrio: 'drunk',
+  saltar: 'jump',
+  amor: 'love',
+  empujar: 'push',
+  timido: 'shy',
+  fumar: 'smoke',
+  escupir: 'spit',
+  pisar: 'step',
 };
 
 export const command = [
