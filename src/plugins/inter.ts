@@ -8,6 +8,8 @@ const BACKUP_URL = 'https://api.stellarwa.xyz/sfw/interaction';
 const NSFW_URL = 'https://api.stephany.shop/anime/nsfw-interaction';
 const NSFW_BACKUP_URL = 'https://api.stellarwa.xyz/nsfw/interaction';
 
+const DEBUG = false; 
+
 async function download(url: string, params?: Record<string, string>): Promise<Buffer> {
   const response = await axios.get(url, {
     params,
@@ -71,8 +73,65 @@ const NSFW_ACTIONS = new Set([
   'footjob', 'creampie', 'cumshot', 'cum', 'cummouth', 'squirting', 'fap',
   'orgy', 'bukkake', 'yuri', 'yaoi', 'sixnine', 'suckboobs', 'lickpussy',
   'lickdick', 'lickass', 'fingering', 'facesitting', 'futanari', 'pegging',
-  'bondage', 'grope', 'spank', 'undress', 'grabboobs'
+  'bondage', 'grope', 'spank', 'undress', 'grabboobs', 'impregnate'
 ]);
+
+// Comandos que no existen en la API, reasignados al tipo real más cercano.
+const TYPE_MAP: Record<string, string> = {
+  cheer: 'celebrate',
+  congrats: 'celebrate',
+  gift: 'sharefood',
+  flowers: 'love',
+  rose: 'love',
+  chocolate: 'sharefood',
+  tea: 'coffee',
+  cheers: 'coffee',
+  support: 'comfort',
+  encourage: 'comfort',
+  motivate: 'comfort',
+  help: 'comfort',
+  reassure: 'comfort',
+  calm: 'comfort',
+  heal: 'comfort',
+  nurse: 'comfort',
+  defend: 'protect',
+  save: 'protect',
+  rescue: 'protect',
+  massage: 'pat',
+  brush: 'pat',
+  comb: 'pat',
+  pathead: 'pat',
+  patback: 'pat',
+  patcheek: 'pat',
+  touch: 'pat',
+  touchface: 'pat',
+  touchhair: 'pat',
+  wake: 'boop',
+  nose: 'boop',
+  goodmorning: 'wave',
+  goodnight: 'sleep',
+  dream: 'sleep',
+  nightmare: 'scared',
+  prank: 'tease',
+  joke: 'laugh',
+  funny: 'laugh',
+  envy: 'jealous',
+  romantic: 'love',
+  married: 'love',
+  wedding: 'celebrate',
+  proposal: 'love',
+  engagement: 'love',
+  forehead: 'kisshead',
+  nuzzle: 'snuggle',
+  touchhand: 'handhold',
+  look: 'stare',
+  watch: 'stare',
+  admire: 'stare',
+  gaze: 'stare',
+  flirt: 'seduce',
+  special: 'love',
+  random: 'pose'
+};
 
 async function nsfwBlockReason(chatId: string): Promise<string | null> {
   if (!chatId.endsWith('@g.us')) {
@@ -162,6 +221,31 @@ const captions: Record<string, (from: string, to: string) => string> = {
   trip: (from, to) => from === to ? 'se tropezó.' : 'le mete el pie a',
   yawn: (from, to) => from === to ? 'está bostezando.' : 'bosteza junto a',
 
+  bully: (from, to) => from === to ? 'se molesta a sí mismo.' : 'molesta a',
+  study: (from, to) => from === to ? 'está estudiando.' : 'estudia con',
+  sneeze: (from, to) => from === to ? 'estornuda.' : 'estornuda por',
+  sick: (from, to) => from === to ? 'está enfermo.' : 'se enfermó por',
+  scrub: (from, to) => from === to ? 'se restriega.' : 'restriega a',
+  kisshead: (from, to) => from === to ? 'se besa la cabeza.' : 'besa la cabeza de',
+  kicked: (from, to) => from === to ? 'sale volando de una patada.' : 'le da una patada a',
+  facepalm: (from, to) => from === to ? 'hace facepalm.' : 'hace facepalm por',
+  cook: (from, to) => from === to ? 'está cocinando.' : 'cocina para',
+  boop: (from, to) => from === to ? 'se toca la nariz.' : 'le hace boop en la nariz a',
+  fistbump: (from, to) => from === to ? 'choca su puño con el aire.' : 'choca el puño con',
+  piggyback: (from, to) => from === to ? 'se sube a su propia espalda.' : 'lleva a caballito a',
+  sharefood: (from, to) => from === to ? 'comparte su comida.' : 'comparte comida con',
+  scold: (from, to) => from === to ? 'se regaña.' : 'regaña a',
+  tease: (from, to) => from === to ? 'bromea.' : 'molesta juguetonamente a',
+  salute: (from, to) => from === to ? 'hace un saludo militar.' : 'le hace un saludo militar a',
+  bow: (from, to) => from === to ? 'hace una reverencia.' : 'le hace una reverencia a',
+  spin: (from, to) => from === to ? 'gira de emoción.' : 'gira de emoción con',
+  pose: (from, to) => from === to ? 'hace una pose.' : 'posa con',
+  flex: (from, to) => from === to ? 'presume músculos.' : 'presume músculos ante',
+  apologize: (from, to) => from === to ? 'pide perdón.' : 'le pide perdón a',
+  pillowfight: (from, to) => from === to ? 'golpea una almohada.' : 'tiene una guerra de almohadas con',
+  tiptoe: (from, to) => from === to ? 'camina de puntillas.' : 'camina de puntillas con',
+  picnic: (from, to) => from === to ? 'hace un picnic.' : 'hace un picnic con',
+
   cheer: (from, to) => from === to ? 'se anima a sí mismo.' : 'anima a',
   celebrate: (from, to) => from === to ? 'está celebrando.' : 'celebra junto a',
   congrats: (from, to) => from === to ? 'se felicita.' : 'felicita a',
@@ -250,7 +334,8 @@ const captions: Record<string, (from: string, to: string) => string> = {
   grope: (from, to) => from === to ? 'se toca.' : 'manosea a',
   spank: (from, to) => from === to ? 'se da una nalgada.' : 'le da una nalgada a',
   undress: (from, to) => from === to ? 'se desviste.' : 'desviste a',
-  grabboobs: (from, to) => from === to ? 'se agarra las tetas.' : 'le agarra las tetas a'
+  grabboobs: (from, to) => from === to ? 'se agarra las tetas.' : 'le agarra las tetas a',
+  impregnate: (from, to) => from === to ? 'se deja embarazar.' : 'deja embarazada a'
 };
 
 const descriptions: Record<string, string> = {
@@ -322,6 +407,32 @@ const descriptions: Record<string, string> = {
   thinkhard: 'Piensa intensamente.',
   trip: 'Tropieza.',
   yawn: 'Bosteza.',
+
+  bully: 'Molesta a alguien en broma.',
+  study: 'Estudia con alguien.',
+  sneeze: 'Estornuda.',
+  sick: 'Muestra que estás enfermo.',
+  scrub: 'Restriega a alguien.',
+  kisshead: 'Besa la cabeza de alguien.',
+  kicked: 'Dale una patada a alguien.',
+  facepalm: 'Haz facepalm por alguien.',
+  cook: 'Cocina para alguien.',
+  boop: 'Hazle boop en la nariz a alguien.',
+  fistbump: 'Choca el puño con alguien.',
+  piggyback: 'Lleva a alguien a caballito.',
+  sharefood: 'Comparte comida con alguien.',
+  scold: 'Regaña a alguien.',
+  tease: 'Molesta juguetonamente a alguien.',
+  salute: 'Hazle un saludo militar a alguien.',
+  bow: 'Hazle una reverencia a alguien.',
+  spin: 'Gira de emoción con alguien.',
+  pose: 'Haz una pose con alguien.',
+  flex: 'Presume músculos ante alguien.',
+  apologize: 'Pídele perdón a alguien.',
+  pillowfight: 'Guerra de almohadas con alguien.',
+  tiptoe: 'Camina de puntillas con alguien.',
+  picnic: 'Haz un picnic con alguien.',
+
   cheer: 'Anima a alguien.',
   celebrate: 'Celebra con alguien.',
   congrats: 'Felicita a alguien.',
@@ -410,7 +521,8 @@ const descriptions: Record<string, string> = {
   grope: 'Manosea a alguien.',
   spank: 'Dale una nalgada a alguien.',
   undress: 'Desviste a alguien.',
-  grabboobs: 'Agárrale las tetas a alguien.'
+  grabboobs: 'Agárrale las tetas a alguien.',
+  impregnate: 'Deja embarazada a alguien.'
 };
 
 const commandAliases: Record<string, string> = {
@@ -485,6 +597,28 @@ const commandAliases: Record<string, string> = {
   admirar: 'admire',
   coquetear: 'flirt',
   especial: 'special',
+  estudiar: 'study',
+  cocinar: 'cook',
+  regañar: 'scold',
+  molestia: 'bully',
+  burla: 'tease',
+  perdon: 'apologize',
+  saludomilitar: 'salute',
+  reverencia: 'bow',
+  posar: 'pose',
+  almohada: 'pillowfight',
+  caballito: 'piggyback',
+  compartir: 'sharefood',
+  estornudar: 'sneeze',
+  enfermo: 'sick',
+  besocabeza: 'kisshead',
+  patada: 'kicked',
+  facepalm: 'facepalm',
+  boop: 'boop',
+  puño: 'fistbump',
+  puntillas: 'tiptoe',
+  flex: 'flex',
+  girar: 'spin',
 
   sexo: 'fuck',
   sex: 'fuck',
@@ -514,6 +648,7 @@ const commandAliases: Record<string, string> = {
   lesbian: 'yuri',
   hentai: 'yuri',
   lewd: 'grope',
+  embarazar: 'impregnate',
   '69': 'sixnine'
 };
 
@@ -537,37 +672,54 @@ export const description = 'Realiza una acción/interacción anime.';
 export const admin = false;
 export const botAdmin = false;
 
-async function fetchAction(action: string): Promise<Buffer> {
-  if (NSFW_ACTIONS.has(action)) {
-    const chain = STEPHANY_NSFW_OK.has(action)
-      ? [
-          () => download(NSFW_URL, { type: action }),
-          () => download(NSFW_BACKUP_URL, { inter: action, key: API_KEY }),
-        ]
-      : [
-          () => download(NSFW_BACKUP_URL, { inter: action, key: API_KEY }),
-          () => download(NSFW_URL, { type: action }),
-        ];
+type Source = { name: string; run: () => Promise<Buffer> };
 
-    let lastError: any;
-    for (const attempt of chain) {
-      try {
-        return await attempt();
-      } catch (error: any) {
-        lastError = error;
-        console.warn('[NSFW] falló fuente, pruebo la siguiente:', error.message);
-      }
-    }
+function statusOf(error: any): string {
+  return String(error?.response?.status ?? error?.code ?? 'err');
+}
 
-    throw lastError;
-  }
+function apiMessage(error: any): string {
+  const data = error?.response?.data;
+  if (!data) return '';
 
   try {
-    return await download(MAIN_URL, { type: action });
-  } catch (error: any) {
-    console.warn('[INTER] Stephany falló, uso Stellar:', error.message);
-    return download(BACKUP_URL, { inter: action, key: API_KEY });
+    const json = JSON.parse(Buffer.from(data).toString('utf-8'));
+    return String(json?.message || json?.error || '').replace(/\s+/g, ' ').slice(0, 55);
+  } catch {
+    return '';
   }
+}
+
+async function fetchAction(action: string): Promise<Buffer> {
+  const apiType = TYPE_MAP[action] || action;
+  const sources: Source[] = [];
+
+  if (NSFW_ACTIONS.has(action)) {
+    if (STEPHANY_NSFW_OK.has(apiType)) {
+      sources.push({ name: 'stephany', run: () => download(NSFW_URL, { type: apiType }) });
+    }
+    sources.push({ name: 'stellar', run: () => download(NSFW_BACKUP_URL, { inter: apiType, key: API_KEY }) });
+  } else {
+    sources.push({ name: 'stephany', run: () => download(MAIN_URL, { type: apiType }) });
+    sources.push({ name: 'stellar', run: () => download(BACKUP_URL, { inter: apiType, key: API_KEY }) });
+  }
+
+  const failed: string[] = [];
+  let lastError: any;
+
+  for (const source of sources) {
+    try {
+      if (DEBUG) console.log(`[INTER] ${action} → ${source.name}`);
+      return await source.run();
+    } catch (error: any) {
+      lastError = error;
+      failed.push(`${source.name}:${statusOf(error)}`);
+      if (DEBUG) console.warn(`[INTER] ${action} ✗ ${source.name} ${statusOf(error)}`);
+    }
+  }
+
+  const message = apiMessage(lastError);
+  throw new Error(`${failed.join(' ')}${message ? ` · ${message}` : ''}`);
 }
 
 export default async function (sock: any, msg: any, extra: any) {
@@ -624,19 +776,7 @@ export default async function (sock: any, msg: any, extra: any) {
       { quoted: msg }
     );
   } catch (error: any) {
-    console.error(
-      '[INTER ERROR]:',
-      error?.response?.status || '',
-      error?.message,
-      error?.response?.data
-        ? Buffer.from(error.response.data)
-            .toString('utf-8')
-            .slice(0, 300)
-        : ''
-    );
-
-    return msg.reply(
-      '⚠️ Error al traer la acción. Intenta de nuevo en unos momentos.'
-    );
+    console.error(`[INTER] ${currentCommand}: ${error.message}`);
+    return msg.reply('⚠️ Error al traer la acción. Intenta de nuevo en unos momentos.');
   }
 }
