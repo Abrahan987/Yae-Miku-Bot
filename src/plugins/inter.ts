@@ -1,4 +1,5 @@
 import { createMentions } from '../lib/simple.ts';
+import { getSetting } from '../lib/database.ts';
 import axios from 'axios';
 
 const API_KEY = 'proyectsV2';
@@ -60,7 +61,6 @@ function getRandomSymbol() {
   return symbols[Math.floor(Math.random() * symbols.length)];
 }
 
-// Tipos que Stephany sirve hoy sin 500. El resto arranca directo por Stellar.
 const STEPHANY_NSFW_OK = new Set([
   'anal', 'fuck', 'blowjob', 'deepthroat', 'handjob', 'boobjob', 'footjob',
   'creampie', 'cumshot', 'cum', 'orgy', 'grope', 'spank', 'undress', 'yuri', 'yaoi'
@@ -73,6 +73,24 @@ const NSFW_ACTIONS = new Set([
   'lickdick', 'lickass', 'fingering', 'facesitting', 'futanari', 'pegging',
   'bondage', 'grope', 'spank', 'undress', 'grabboobs'
 ]);
+
+async function nsfwBlockReason(chatId: string): Promise<string | null> {
+  if (!chatId.endsWith('@g.us')) {
+    return '⚠︎ Las interacciones NSFW solo funcionan en grupos.';
+  }
+
+  const antiporno = await getSetting(`antiporno:${chatId}`);
+  if (String(antiporno) === '1') {
+    return '⚠︎ El *antiporno* está activo en este grupo. Desactívalo con *.antiporno off* para usar NSFW.';
+  }
+
+  const nsfw = await getSetting(`nsfw:${chatId}`);
+  if (String(nsfw) !== '1') {
+    return '🔞 El *NSFW* está desactivado en este grupo. Actívalo con *.nsfw on*.';
+  }
+
+  return null;
+}
 
 const captions: Record<string, (from: string, to: string) => string> = {
   kiss: (from, to) => from === to ? 'se manda un beso al aire.' : 'le da un beso a',
@@ -564,6 +582,13 @@ export default async function (sock: any, msg: any, extra: any) {
 
   const tags = createMentions(chatId, sock, msg, extra?.participants);
   const senderName = tags.tag(sender);
+
+  if (NSFW_ACTIONS.has(currentCommand)) {
+    const blocked = await nsfwBlockReason(chatId);
+    if (blocked) {
+      return sock.sendMessage(chatId, { text: blocked, mentions: [sender] }, { quoted: msg });
+    }
+  }
 
   try {
     const mentions = msg.mentionedJid || [];
