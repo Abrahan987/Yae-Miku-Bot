@@ -1,10 +1,10 @@
-
 import { createMentions } from '../lib/simple.ts';
 import axios from 'axios';
 
 const API_KEY = 'proyectsV2';
 const MAIN_URL = 'https://api.stephany.shop/anime/interaction';
 const BACKUP_URL = 'https://api.stellarwa.xyz/sfw/interaction';
+const NSFW_URL = 'https://api.stephany.shop/anime/nsfw';
 
 async function download(url: string, params?: Record<string, string>): Promise<Buffer> {
   const response = await axios.get(url, {
@@ -53,6 +53,40 @@ const symbols = [
 function getRandomSymbol() {
   return symbols[Math.floor(Math.random() * symbols.length)];
 }
+
+const NSFW_ACTIONS = new Set([
+  'anal',
+  'sex',
+  'fuck',
+  'blowjob',
+  'deepthroat',
+  'handjob',
+  'boobjob',
+  'tittyfuck',
+  'footjob',
+  'paizuri',
+  'creampie',
+  'cumshot',
+  'cum',
+  'squirt',
+  'masturbation',
+  'orgy',
+  'threesome',
+  'yuri',
+  'yaoi',
+  'lesbian',
+  'hentai',
+  'lewd',
+  'ahegao',
+  'undress',
+  'strip',
+  'spank',
+  'grope',
+  'suck',
+  'missionary',
+  'doggy',
+  'cowgirl'
+]);
 
 const captions: Record<string, (from: string, to: string) => string> = {
   kiss: (from, to) => from === to ? 'se manda un beso al aire.' : 'le da un beso a',
@@ -179,7 +213,39 @@ const captions: Record<string, (from: string, to: string) => string> = {
   gaze: (from, to) => from === to ? 'contempla el paisaje.' : 'contempla a',
   flirt: (from, to) => from === to ? 'se pone coqueto.' : 'coquetea con',
   special: (from, to) => from === to ? 'tiene un momento especial.' : 'comparte un momento especial con',
-  random: (from, to) => from === to ? 'hace algo aleatorio.' : 'hace algo aleatorio con'
+  random: (from, to) => from === to ? 'hace algo aleatorio.' : 'hace algo aleatorio con',
+
+  anal: (from, to) => from === to ? 'se lo hace solo.' : 'se lo hace a',
+  sex: (from, to) => from === to ? 'se da placer solo.' : 'tiene sexo con',
+  fuck: (from, to) => from === to ? 'se la pasa solo.' : 'se folla a',
+  blowjob: (from, to) => from === to ? 'se la chupa a sí mismo.' : 'le hace un oral a',
+  deepthroat: (from, to) => from === to ? 'practica garganta profunda.' : 'le hace garganta profunda a',
+  handjob: (from, to) => from === to ? 'se la masturba.' : 'le hace una paja a',
+  boobjob: (from, to) => from === to ? 'se la pone entre las tetas.' : 'le hace una rusa a',
+  tittyfuck: (from, to) => from === to ? 'se la frota entre las tetas.' : 'le frota la verga entre las tetas a',
+  footjob: (from, to) => from === to ? 'se la trabaja con los pies.' : 'le hace una paja con los pies a',
+  paizuri: (from, to) => from === to ? 'se la acomoda en el pecho.' : 'le hace paizuri a',
+  creampie: (from, to) => from === to ? 'termina dentro de sí mismo.' : 'termina dentro de',
+  cumshot: (from, to) => from === to ? 'se viene.' : 'acaba sobre',
+  cum: (from, to) => from === to ? 'acaba.' : 'acaba en',
+  squirt: (from, to) => from === to ? 'se corre.' : 'se corre encima de',
+  masturbation: (from, to) => from === to ? 'se masturba.' : 'se masturba pensando en',
+  orgy: (from, to) => from === to ? 'imagina una orgía.' : 'hace una orgía con',
+  threesome: (from, to) => from === to ? 'imagina un trío.' : 'hace un trío con',
+  yuri: (from, to) => from === to ? 'se imagina un yuri.' : 'tiene un yuri con',
+  yaoi: (from, to) => from === to ? 'se imagina un yaoi.' : 'tiene un yaoi con',
+  lesbian: (from, to) => from === to ? 'se pone en modo lesbiana.' : 'se pone íntimo con',
+  hentai: (from, to) => from === to ? 'mira hentai.' : 'mira hentai con',
+  lewd: (from, to) => from === to ? 'se pone en modo lewd.' : 'se pone lewd con',
+  ahegao: (from, to) => from === to ? 'pone cara de ahegao.' : 'le pone cara de ahegao a',
+  undress: (from, to) => from === to ? 'se desviste.' : 'desviste a',
+  strip: (from, to) => from === to ? 'hace un striptease.' : 'hace un striptease para',
+  spank: (from, to) => from === to ? 'se da una nalgada.' : 'le da una nalgada a',
+  grope: (from, to) => from === to ? 'se toca.' : 'manosea a',
+  suck: (from, to) => from === to ? 'se chupa un dedo.' : 'le chupa el dedo a',
+  missionary: (from, to) => from === to ? 'imagina el misionero.' : 'coge en misionero con',
+  doggy: (from, to) => from === to ? 'se pone en cuatro.' : 'coge a cuatro patas con',
+  cowgirl: (from, to) => from === to ? 'se pone arriba.' : 'se pone arriba de'
 };
 
 const descriptions: Record<string, string> = {
@@ -306,7 +372,39 @@ const descriptions: Record<string, string> = {
   gaze: 'Contempla a alguien.',
   flirt: 'Coquetea con alguien.',
   special: 'Comparte un momento especial.',
-  random: 'Haz algo aleatorio.'
+  random: 'Haz algo aleatorio.',
+
+  anal: 'Hazlo por detrás con alguien.',
+  sex: 'Ten sexo con alguien.',
+  fuck: 'Folla a alguien.',
+  blowjob: 'Hazle un oral a alguien.',
+  deepthroat: 'Garganta profunda a alguien.',
+  handjob: 'Hazle una paja a alguien.',
+  boobjob: 'Hazle una rusa a alguien.',
+  tittyfuck: 'Frota su miembro entre tus tetas.',
+  footjob: 'Hazle una paja con los pies.',
+  paizuri: 'Hazle un paizuri a alguien.',
+  creampie: 'Termina dentro de alguien.',
+  cumshot: 'Acaba sobre alguien.',
+  cum: 'Acaba en alguien.',
+  squirt: 'Córrete encima de alguien.',
+  masturbation: 'Mastúrbate pensando en alguien.',
+  orgy: 'Haz una orgía con alguien.',
+  threesome: 'Haz un trío con alguien.',
+  yuri: 'Ten un yuri con alguien.',
+  yaoi: 'Ten un yaoi con alguien.',
+  lesbian: 'Ponte íntimo con alguien.',
+  hentai: 'Mira hentai con alguien.',
+  lewd: 'Ponte lewd con alguien.',
+  ahegao: 'Pon cara de ahegao.',
+  undress: 'Desviste a alguien.',
+  strip: 'Haz un striptease.',
+  spank: 'Dale una nalgada a alguien.',
+  grope: 'Manosea a alguien.',
+  suck: 'Chúpale el dedo a alguien.',
+  missionary: 'Coge en misionero con alguien.',
+  doggy: 'Coge a cuatro patas con alguien.',
+  cowgirl: 'Ponte arriba de alguien.'
 };
 
 const commandAliases: Record<string, string> = {
@@ -380,7 +478,23 @@ const commandAliases: Record<string, string> = {
   observar: 'watch',
   admirar: 'admire',
   coquetear: 'flirt',
-  especial: 'special'
+  especial: 'special',
+
+  sexo: 'sex',
+  follar: 'fuck',
+  mamada: 'blowjob',
+  paja: 'handjob',
+  rusa: 'boobjob',
+  corrida: 'cumshot',
+  correrse: 'cum',
+  orgia: 'orgy',
+  trio: 'threesome',
+  nalgada: 'spank',
+  desnudar: 'undress',
+  tetas: 'boobjob',
+  manoscorrer: 'masturbation',
+  cuatro: 'doggy',
+  arriba: 'cowgirl'
 };
 
 export const command = [
@@ -404,19 +518,16 @@ export const admin = false;
 export const botAdmin = false;
 
 export default async function (sock: any, msg: any, extra: any) {
+  const chatId = msg.chat || msg.from;
   const command_used = String(extra.command || '').toLowerCase();
   const currentCommand = commandAliases[command_used] || command_used;
 
   if (!captions[currentCommand]) return;
 
-  const tags = createMentions(
-    msg.chat || msg.from,
-    sock,
-    msg,
-    extra?.participants
-  );
-
   const sender = msg.sender;
+  if (!sender) return;
+
+  const tags = createMentions(chatId, sock, msg, extra?.participants);
   const senderName = tags.tag(sender);
 
   try {
@@ -430,16 +541,16 @@ export default async function (sock: any, msg: any, extra: any) {
     const targetName = targetJid ? tags.tag(targetJid) : senderName;
     const descripcion = captions[currentCommand](senderName, targetName);
 
-    const buffer = await download(MAIN_URL, {
-      type: currentCommand
-    }).catch((error: any) => {
-      console.warn('[INTER] Stephany falló, uso Stellar:', error.message);
-
-      return download(BACKUP_URL, {
-        inter: currentCommand,
-        key: API_KEY
-      });
-    });
+    const buffer = await (NSFW_ACTIONS.has(currentCommand)
+      ? download(NSFW_URL, { type: currentCommand }).catch((e: any) => {
+          console.warn('[NSFW] Stephany falló, uso interaction:', e.message);
+          return download(MAIN_URL, { type: currentCommand });
+        })
+      : download(MAIN_URL, { type: currentCommand }).catch((error: any) => {
+          console.warn('[INTER] Stephany falló, uso Stellar:', error.message);
+          return download(BACKUP_URL, { inter: currentCommand, key: API_KEY });
+        })
+    );
 
     const symbol = getRandomSymbol();
 
@@ -448,14 +559,14 @@ export default async function (sock: any, msg: any, extra: any) {
       : `${symbol} *${senderName}* ${descripcion}`;
 
     return await sock.sendMessage(
-      msg.chat,
+      chatId,
       {
         video: buffer,
         gifPlayback: true,
         caption,
         mentions: tags.ids(
           targetJid
-            ? [targetJid, sender]
+            ? [...new Set([targetJid, sender])]
             : [sender]
         ),
       },
