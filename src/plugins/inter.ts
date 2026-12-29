@@ -4,59 +4,41 @@ import axios from 'axios';
 const API_KEY = 'proyectsV2';
 const MAIN_URL = 'https://api.stephany.shop/anime/interaction';
 const BACKUP_URL = 'https://api.stellarwa.xyz/sfw/interaction';
+const NSFW_URL = 'https://api.stephany.shop/anime/nsfw-interaction';
+const NSFW_BACKUP_URL = 'https://api.stellarwa.xyz/nsfw/interaction';
 
 async function download(url: string, params?: Record<string, string>): Promise<Buffer> {
   const response = await axios.get(url, {
     params,
     responseType: 'arraybuffer',
-    timeout: 20000,
-    validateStatus: () => true
+    timeout: 20000
   });
 
-  const buffer = Buffer.from(response.data);
+  const buffer: Buffer = Buffer.from(response.data);
   const type = String(response.headers?.['content-type'] || '');
-
-  if (response.status < 200 || response.status >= 300) {
-    let message = `HTTP ${response.status}`;
-
-    if (type.includes('application/json')) {
-      try {
-        const json = JSON.parse(buffer.toString('utf-8'));
-        message = json?.error || json?.message || message;
-      } catch {}
-    }
-
-    throw new Error(message);
-  }
 
   if (type.includes('application/json')) {
     const json = JSON.parse(buffer.toString('utf-8'));
+
+    if (json?.status === false) {
+      throw new Error(json?.error || json?.message || 'La API rechazó la petición');
+    }
 
     const link =
       json?.result?.url ||
       json?.result?.media ||
       json?.result?.gif ||
-      json?.data?.url ||
-      json?.data?.media ||
-      json?.data?.gif ||
       json?.url ||
       json?.result;
 
-    if (typeof link !== 'string') {
-      throw new Error('La API no devolvió un enlace');
-    }
+    if (typeof link !== 'string') throw new Error('La API no devolvió un enlace');
 
     return download(link);
   }
 
-  if (!buffer.length) {
-    throw new Error('Archivo vacío');
-  }
-
-  const isMp4 = buffer.length >= 8 && buffer.toString('ascii', 4, 8) === 'ftyp';
-
-  if (!isMp4 && !type.startsWith('video/')) {
-    throw new Error(`Respuesta no válida (${type || 'tipo desconocido'})`);
+  if (!buffer.length) throw new Error('Archivo vacío');
+  if (buffer.toString('ascii', 4, 8) !== 'ftyp') {
+    throw new Error(`No es un MP4 (${type})`);
   }
 
   return buffer;
@@ -78,38 +60,18 @@ function getRandomSymbol() {
   return symbols[Math.floor(Math.random() * symbols.length)];
 }
 
+// Tipos que Stephany sirve hoy sin 500. El resto arranca directo por Stellar.
+const STEPHANY_NSFW_OK = new Set([
+  'anal', 'fuck', 'blowjob', 'deepthroat', 'handjob', 'boobjob', 'footjob',
+  'creampie', 'cumshot', 'cum', 'orgy', 'grope', 'spank', 'undress', 'yuri', 'yaoi'
+]);
+
 const NSFW_ACTIONS = new Set([
-  'anal',
-  'sex',
-  'fuck',
-  'blowjob',
-  'deepthroat',
-  'handjob',
-  'boobjob',
-  'tittyfuck',
-  'footjob',
-  'paizuri',
-  'creampie',
-  'cumshot',
-  'cum',
-  'squirt',
-  'masturbation',
-  'orgy',
-  'threesome',
-  'yuri',
-  'yaoi',
-  'lesbian',
-  'hentai',
-  'lewd',
-  'ahegao',
-  'undress',
-  'strip',
-  'spank',
-  'grope',
-  'suck',
-  'missionary',
-  'doggy',
-  'cowgirl'
+  'anal', 'fuck', 'blowjob', 'deepthroat', 'handjob', 'boobjob', 'thighjob',
+  'footjob', 'creampie', 'cumshot', 'cum', 'cummouth', 'squirting', 'fap',
+  'orgy', 'bukkake', 'yuri', 'yaoi', 'sixnine', 'suckboobs', 'lickpussy',
+  'lickdick', 'lickass', 'fingering', 'facesitting', 'futanari', 'pegging',
+  'bondage', 'grope', 'spank', 'undress', 'grabboobs'
 ]);
 
 const captions: Record<string, (from: string, to: string) => string> = {
@@ -237,7 +199,40 @@ const captions: Record<string, (from: string, to: string) => string> = {
   gaze: (from, to) => from === to ? 'contempla el paisaje.' : 'contempla a',
   flirt: (from, to) => from === to ? 'se pone coqueto.' : 'coquetea con',
   special: (from, to) => from === to ? 'tiene un momento especial.' : 'comparte un momento especial con',
-  random: (from, to) => from === to ? 'hace algo aleatorio.' : 'hace algo aleatorio con'
+  random: (from, to) => from === to ? 'hace algo aleatorio.' : 'hace algo aleatorio con',
+
+  anal: (from, to) => from === to ? 'se lo hace solo.' : 'se lo hace a',
+  fuck: (from, to) => from === to ? 'se la pasa solo.' : 'se folla a',
+  blowjob: (from, to) => from === to ? 'se la chupa a sí mismo.' : 'le hace un oral a',
+  deepthroat: (from, to) => from === to ? 'practica garganta profunda.' : 'le hace garganta profunda a',
+  handjob: (from, to) => from === to ? 'se la masturba.' : 'le hace una paja a',
+  boobjob: (from, to) => from === to ? 'se la pone entre las tetas.' : 'le hace una rusa a',
+  thighjob: (from, to) => from === to ? 'se la aprieta entre los muslos.' : 'le hace una cubana con los muslos a',
+  footjob: (from, to) => from === to ? 'se la trabaja con los pies.' : 'le hace una paja con los pies a',
+  creampie: (from, to) => from === to ? 'termina dentro de sí mismo.' : 'termina dentro de',
+  cumshot: (from, to) => from === to ? 'se viene.' : 'acaba sobre',
+  cum: (from, to) => from === to ? 'acaba.' : 'acaba en',
+  cummouth: (from, to) => from === to ? 'se lo acaba en la boca.' : 'termina en la boca de',
+  squirting: (from, to) => from === to ? 'se corre a chorros.' : 'se corre encima de',
+  fap: (from, to) => from === to ? 'se masturba.' : 'se masturba pensando en',
+  orgy: (from, to) => from === to ? 'imagina una orgía.' : 'hace una orgía con',
+  bukkake: (from, to) => from === to ? 'se hace un bukkake.' : 'le hace un bukkake a',
+  yuri: (from, to) => from === to ? 'se imagina un yuri.' : 'tiene un yuri con',
+  yaoi: (from, to) => from === to ? 'se imagina un yaoi.' : 'tiene un yaoi con',
+  sixnine: (from, to) => from === to ? 'se hace un 69.' : 'hace un 69 con',
+  suckboobs: (from, to) => from === to ? 'se chupa las tetas.' : 'le chupa las tetas a',
+  lickpussy: (from, to) => from === to ? 'se lame.' : 'le lame el coño a',
+  lickdick: (from, to) => from === to ? 'se lame la verga.' : 'le lame la verga a',
+  lickass: (from, to) => from === to ? 'se lame el culo.' : 'le lame el culo a',
+  fingering: (from, to) => from === to ? 'se mete los dedos.' : 'le mete los dedos a',
+  facesitting: (from, to) => from === to ? 'se sienta en una cara imaginaria.' : 'se sienta en la cara de',
+  futanari: (from, to) => from === to ? 'se pone en modo futanari.' : 'tiene un momento futanari con',
+  pegging: (from, to) => from === to ? 'se hace pegging.' : 'le hace pegging a',
+  bondage: (from, to) => from === to ? 'se ata solo.' : 'amarra a',
+  grope: (from, to) => from === to ? 'se toca.' : 'manosea a',
+  spank: (from, to) => from === to ? 'se da una nalgada.' : 'le da una nalgada a',
+  undress: (from, to) => from === to ? 'se desviste.' : 'desviste a',
+  grabboobs: (from, to) => from === to ? 'se agarra las tetas.' : 'le agarra las tetas a'
 };
 
 const descriptions: Record<string, string> = {
@@ -364,7 +359,40 @@ const descriptions: Record<string, string> = {
   gaze: 'Contempla a alguien.',
   flirt: 'Coquetea con alguien.',
   special: 'Comparte un momento especial.',
-  random: 'Haz algo aleatorio.'
+  random: 'Haz algo aleatorio.',
+
+  anal: 'Hazlo por detrás con alguien.',
+  fuck: 'Folla a alguien.',
+  blowjob: 'Hazle un oral a alguien.',
+  deepthroat: 'Garganta profunda a alguien.',
+  handjob: 'Hazle una paja a alguien.',
+  boobjob: 'Hazle una rusa a alguien.',
+  thighjob: 'Cubana con los muslos.',
+  footjob: 'Paja con los pies.',
+  creampie: 'Termina dentro de alguien.',
+  cumshot: 'Acaba sobre alguien.',
+  cum: 'Acaba en alguien.',
+  cummouth: 'Termina en su boca.',
+  squirting: 'Córrete encima de alguien.',
+  fap: 'Mastúrbate pensando en alguien.',
+  orgy: 'Haz una orgía con alguien.',
+  bukkake: 'Hazle un bukkake a alguien.',
+  yuri: 'Ten un yuri con alguien.',
+  yaoi: 'Ten un yaoi con alguien.',
+  sixnine: 'Haz un 69 con alguien.',
+  suckboobs: 'Chúpale las tetas a alguien.',
+  lickpussy: 'Lámele el coño a alguien.',
+  lickdick: 'Lámele la verga a alguien.',
+  lickass: 'Lámele el culo a alguien.',
+  fingering: 'Métele los dedos a alguien.',
+  facesitting: 'Siéntate en la cara de alguien.',
+  futanari: 'Momento futanari con alguien.',
+  pegging: 'Hazle pegging a alguien.',
+  bondage: 'Amarra a alguien.',
+  grope: 'Manosea a alguien.',
+  spank: 'Dale una nalgada a alguien.',
+  undress: 'Desviste a alguien.',
+  grabboobs: 'Agárrale las tetas a alguien.'
 };
 
 const commandAliases: Record<string, string> = {
@@ -438,12 +466,42 @@ const commandAliases: Record<string, string> = {
   observar: 'watch',
   admirar: 'admire',
   coquetear: 'flirt',
-  especial: 'special'
+  especial: 'special',
+
+  sexo: 'fuck',
+  sex: 'fuck',
+  follar: 'fuck',
+  missionary: 'fuck',
+  doggy: 'fuck',
+  cowgirl: 'fuck',
+  mamada: 'blowjob',
+  suck: 'blowjob',
+  ahegao: 'blowjob',
+  paja: 'handjob',
+  rusa: 'boobjob',
+  paizuri: 'boobjob',
+  tittyfuck: 'boobjob',
+  corrida: 'cumshot',
+  correrse: 'cum',
+  masturbacion: 'fap',
+  masturbar: 'fap',
+  orgia: 'orgy',
+  trio: 'orgy',
+  threesome: 'orgy',
+  nalgada: 'spank',
+  desnudar: 'undress',
+  strip: 'undress',
+  tetas: 'suckboobs',
+  squirt: 'squirting',
+  lesbian: 'yuri',
+  hentai: 'yuri',
+  lewd: 'grope',
+  '69': 'sixnine'
 };
 
 export const command = [
   ...Object.keys(captions),
-  ...Object.keys(commandAliases)
+  ...Object.keys(commandAliases),
 ];
 
 export const menu = Object.keys(captions).map((action) => ({
@@ -451,15 +509,48 @@ export const menu = Object.keys(captions).map((action) => ({
     action,
     ...Object.entries(commandAliases)
       .filter(([, target]) => target === action)
-      .map(([alias]) => alias)
+      .map(([alias]) => alias),
   ],
-  description: descriptions[action] || 'Realiza una acción anime.'
+  description: descriptions[action] || 'Realiza una acción anime.',
 }));
 
 export const category = 'diversión';
 export const description = 'Realiza una acción/interacción anime.';
 export const admin = false;
 export const botAdmin = false;
+
+async function fetchAction(action: string): Promise<Buffer> {
+  if (NSFW_ACTIONS.has(action)) {
+    const chain = STEPHANY_NSFW_OK.has(action)
+      ? [
+          () => download(NSFW_URL, { type: action }),
+          () => download(NSFW_BACKUP_URL, { inter: action, key: API_KEY }),
+        ]
+      : [
+          () => download(NSFW_BACKUP_URL, { inter: action, key: API_KEY }),
+          () => download(NSFW_URL, { type: action }),
+        ];
+
+    let lastError: any;
+    for (const attempt of chain) {
+      try {
+        return await attempt();
+      } catch (error: any) {
+        lastError = error;
+        console.warn('[NSFW] falló fuente, pruebo la siguiente:', error.message);
+      }
+    }
+
+    throw lastError;
+  }
+
+  try {
+    return await download(MAIN_URL, { type: action });
+  } catch (error: any) {
+    console.warn('[INTER] Stephany falló, uso Stellar:', error.message);
+    return download(BACKUP_URL, { inter: action, key: API_KEY });
+  }
+}
 
 export default async function (sock: any, msg: any, extra: any) {
   const chatId = msg.chat || msg.from;
@@ -468,23 +559,10 @@ export default async function (sock: any, msg: any, extra: any) {
 
   if (!captions[currentCommand]) return;
 
-  if (NSFW_ACTIONS.has(currentCommand)) {
-    return msg.reply(
-      '🔞 Esta interacción está restringida por seguridad.'
-    );
-  }
-
   const sender = msg.sender;
-
   if (!sender) return;
 
-  const tags = createMentions(
-    chatId,
-    sock,
-    msg,
-    extra?.participants
-  );
-
+  const tags = createMentions(chatId, sock, msg, extra?.participants);
   const senderName = tags.tag(sender);
 
   try {
@@ -495,36 +573,10 @@ export default async function (sock: any, msg: any, extra: any) {
       targetJid = msg.quoted.sender;
     }
 
-    const targetName = targetJid
-      ? tags.tag(targetJid)
-      : senderName;
+    const targetName = targetJid ? tags.tag(targetJid) : senderName;
+    const descripcion = captions[currentCommand](senderName, targetName);
 
-    const descripcion = captions[currentCommand](
-      senderName,
-      targetName
-    );
-
-    let buffer: Buffer;
-
-    try {
-      buffer = await download(
-        MAIN_URL,
-        { type: currentCommand }
-      );
-    } catch (mainError: any) {
-      console.warn(
-        '[INTER] Stephany falló:',
-        mainError?.message || mainError
-      );
-
-      buffer = await download(
-        BACKUP_URL,
-        {
-          inter: currentCommand,
-          key: API_KEY
-        }
-      );
-    }
+    const buffer = await fetchAction(currentCommand);
 
     const symbol = getRandomSymbol();
 
@@ -538,17 +590,24 @@ export default async function (sock: any, msg: any, extra: any) {
         video: buffer,
         gifPlayback: true,
         caption,
-        mentions: targetJid
-          ? [...new Set([targetJid, sender])]
-          : [sender]
+        mentions: tags.ids(
+          targetJid
+            ? [...new Set([targetJid, sender])]
+            : [sender]
+        ),
       },
       { quoted: msg }
     );
   } catch (error: any) {
     console.error(
       '[INTER ERROR]:',
-      error?.message || error,
-      error?.response?.data || ''
+      error?.response?.status || '',
+      error?.message,
+      error?.response?.data
+        ? Buffer.from(error.response.data)
+            .toString('utf-8')
+            .slice(0, 300)
+        : ''
     );
 
     return msg.reply(
