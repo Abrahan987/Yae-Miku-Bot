@@ -1,4 +1,4 @@
-```ts
+
 import { createMentions } from '../lib/simple.ts';
 import axios from 'axios';
 
