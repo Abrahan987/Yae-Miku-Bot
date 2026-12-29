@@ -478,6 +478,3 @@ export default async function (sock: any, msg: any, extra: any) {
     );
   }
 }
-```
-
-Ahora sí: **las dos APIs siguen intactas**, el fallback sigue intacto, `createMentions` sigue intacto y lo que cambié es ampliar `captions`, `descriptions` y `commandAliases`.
