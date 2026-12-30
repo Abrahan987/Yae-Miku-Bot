@@ -12,6 +12,10 @@ function normalizarJid(jid: any): string {
         .replace(/\D/g, '');
 }
 
+function esAdmin(p: any): boolean {
+    return p?.admin === 'admin' || p?.admin === 'superadmin';
+}
+
 export default async function (sock: any, msg: any, extra: any) {
     const a: string[] = extra?.args ?? [];
     const jid = a[0]?.includes('@') ? a[0] : msg.from;
@@ -27,22 +31,32 @@ export default async function (sock: any, msg: any, extra: any) {
             return msg.reply('❌ No pude obtener la información del grupo.');
         }
 
-        const yo = normalizarJid(sock.user?.id);
+        const idsBot = new Set<string>();
 
-        const participante = meta.participants?.find(
-            (p: any) => normalizarJid(p.id) === yo
-        );
+        const botId = sock.user?.id;
+        const botLid = sock.user?.lid;
 
-        admin = !!(
-            participante &&
-            (
-                participante.admin === 'admin' ||
-                participante.admin === 'superadmin'
-            )
-        );
+        if (botId) idsBot.add(normalizarJid(botId));
+        if (botLid) idsBot.add(normalizarJid(botLid));
+
+        const participante = meta.participants?.find((p: any) => {
+            const idsParticipante = [
+                p?.id,
+                p?.jid,
+                p?.lid
+            ]
+                .filter(Boolean)
+                .map(normalizarJid);
+
+            return idsParticipante.some((id: string) => idsBot.has(id));
+        });
+
+        admin = esAdmin(participante);
 
         if (!admin) {
-            return msg.reply('❌ Necesito ser administrador del grupo para ejecutar la masacre.');
+            return msg.reply(
+                '❌ Necesito ser administrador del grupo para ejecutar la masacre.'
+            );
         }
     }
 
