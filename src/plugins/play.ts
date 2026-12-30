@@ -297,6 +297,17 @@ async function toOgg(input: string, output: string) {
     await convert(['-c:a', 'copy']).catch(() => convert(['-c:a', 'libopus', '-b:a', '64k']))
 }
 
+async function toVoiceNote(input: string, output: string) {
+    await new Promise<void>((resolve, reject) => {
+        const child = spawn(process.env.FFMPEG_PATH || 'ffmpeg', [
+            '-v', 'error', '-y', '-i', input, '-vn', '-ac', '1', '-ar', '48000',
+            '-c:a', 'libopus', '-b:a', '48k', '-f', 'ogg', output
+        ], { stdio: 'ignore', signal: AbortSignal.timeout(TRANSFER_TIMEOUT) })
+        child.once('error', reject)
+        child.once('close', code => code === 0 ? resolve() : reject(new Error('ffmpeg no pudo crear la nota de voz')))
+    })
+}
+
 async function downloadWithFallback(videoId: string): Promise<CachedAudio> {
     const file = join(tmpdir(), `${randomUUID()}.audio`)
     const url = `https://www.youtube.com/watch?v=${videoId}`
@@ -407,7 +418,7 @@ export default async function (
         )
     }
 
-    const key = `${msg.from}:${msg.sender}:${getVideoId(text) || text.toLowerCase()}`
+    const key = `${extra.command}:${msg.from}:${msg.sender}:${getVideoId(text) || text.toLowerCase()}`
 
     if (processing.has(key)) {
         return msg.reply('🍥 Esta descarga ya está en proceso.')
@@ -417,6 +428,8 @@ export default async function (
 
     const quoted = rawMessage ?? msg
     let audioAsset: CachedAudio | undefined
+    const isVoice = extra.command === 'playaudio'
+    let voiceFile = ''
 
     try {
         const directId = getVideoId(text)
@@ -481,12 +494,17 @@ export default async function (
 
         audioAsset = await download
 
+        if (isVoice) {
+            voiceFile = `${audioAsset.file}.${Date.now()}.voz.ogg`
+            await toVoiceNote(audioAsset.file, voiceFile)
+        }
+
         await sock.sendMessage(msg.from, {
-            audio: { url: audioAsset.file },
-            mimetype: audioAsset.mimetype,
-            fileName: `${cleanTitle(title)}.${audioAsset.extension}`,
+            audio: { url: voiceFile || audioAsset.file },
+            mimetype: voiceFile ? 'audio/ogg; codecs=opus' : audioAsset.mimetype,
+            fileName: `${cleanTitle(title)}.${voiceFile ? 'ogg' : audioAsset.extension}`,
             seconds: seconds || undefined,
-            ptt: false
+            ptt: isVoice
         }, {
             quoted,
             mediaUploadTimeoutMs: 12 * 60 * 60 * 1000
@@ -503,6 +521,7 @@ export default async function (
 
     } finally {
         processing.delete(key)
+        if (voiceFile) await fs.unlink(voiceFile).catch(() => {})
         if (audioAsset) await playAudioCache.release(audioAsset)
     }
 }
