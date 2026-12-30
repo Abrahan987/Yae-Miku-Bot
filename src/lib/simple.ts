@@ -833,6 +833,9 @@ export function installMentionFix(sock: any): void {
             : typeof content?.caption === 'string' ? 'caption' : '';
         if (!field || !chatId?.endsWith('@g.us')) return send(chatId, content, options);
 
+        if (!content.mentions?.length && !/@\d{5,20}\b/.test(content[field])) {
+            return send(chatId, content, options);
+        }
         const tags = createMentions(chatId, sock);
         const members = new Set((rosterSources.get(sock)?.(chatId) || []).flatMap(m => [m.id, m.lid, m.phoneNumber].map(personId)));
         const original: string[] = content.mentions || [];
