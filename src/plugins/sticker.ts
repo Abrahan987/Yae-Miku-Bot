@@ -12,12 +12,12 @@ import {
 import { fileTypeFromBuffer } from 'file-type';
 import webp from 'node-webpmux';
 
-export const command = ['sticker', 's', 'stiker', 'brat', 'bratv', 'bratvideo', 'bratanime', 'stickeraudio', 'sa', 'audiosticker'];
+export const command = ['sticker', 's', 'stiker', 'bratsticker', 'bratv', 'bratvideo', 'bratanime', 'stickeraudio', 'sa', 'audiosticker'];
 export const category = 'stickers';
 export const description = 'Convierte imágenes, videos y texto en stickers, incluidos stickers con audio.';
 export const menu = [
     { command: ['sticker', 's', 'stiker'], description: 'Convierte una imagen o video en sticker.' },
-    { command: ['brat'], description: 'Crea un sticker brat con texto.' },
+    { command: ['bratsticker'], description: 'Crea un sticker brat con texto.' },
     { command: ['bratv', 'bratvideo'], description: 'Crea un sticker brat animado con texto.' },
     { command: ['bratanime'], description: 'Crea un sticker brat anime con texto.' },
     { command: ['stickeraudio', 'sa', 'audiosticker'], description: 'Crea un sticker animado con el audio de un video.' }
@@ -482,7 +482,7 @@ export default async function (sock: any, msg: any, extra: any) {
     const prefix = (global as any).prefix?.[0] || '.';
     const files: string[] = [];
     const bratCommand = String(extra.command || '').toLowerCase();
-    const bratEndpoint = bratCommand === 'bratvideo' ? 'bratv' : bratCommand;
+    const bratEndpoint = bratCommand === 'bratvideo' ? 'bratv' : bratCommand === 'bratsticker' ? 'brat' : bratCommand;
 
     try {
         const nameBot = (global as any).namebot || 'Yae Miku Bot';
