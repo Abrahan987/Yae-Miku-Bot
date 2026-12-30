@@ -14,6 +14,9 @@ export const category = 'descargas'
 export const description = 'Busca y descarga canciones de YouTube.'
 
 const API = 'https://stellarwa.xyz/youtube'
+const STEPHANY_API = 'https://api.stephany.shop'
+const SYLPHY_API = 'https://sylphyy.xyz'
+const LINK_TIMEOUT = 20000
 const MAX_AUDIO_BYTES = 128 * 1024 * 1024
 const TRANSFER_TIMEOUT = 3 * 60 * 1000
 const processing = new Set<string>()
@@ -152,7 +155,6 @@ async function saveAudioStream(
                 ? { mimetype: 'audio/webm', extension: 'webm' }
                 : { mimetype: 'audio/ogg', extension: 'ogg' }
 
-    console.log(`[PLAY] ${source}: descarga completada (${(size / 1024 / 1024).toFixed(2)} MB)`)
     return {
         ...audioType,
         mimetype: mimetype || audioType.mimetype,
@@ -165,9 +167,6 @@ async function saveAudioResponse(response: any, file: string, source: string) {
     const type = String(
         response.headers['content-type'] || ''
     ).toLowerCase()
-
-    console.log(`[PLAY] ${source}: HTTP ${response.status}`)
-    console.log(`[PLAY] ${source} Content-Type: ${type}`)
 
     if (
         response.status !== 200 ||
@@ -207,10 +206,51 @@ async function downloadFromStellar(url: string, file: string) {
     return saveAudioResponse(response, file, 'Stellar')
 }
 
-async function downloadY2metaAudio(videoId: string, file: string) {
-    const { url } = await y2mate(videoId, 'mp3')
-    const response = await axios.get(url, {
-        headers: y2mateHeaders,
+type Link = { name: string; url: string; headers: Record<string, string> }
+
+async function apiLink(name: string, endpoint: string): Promise<Link> {
+    const response = await fetch(endpoint, {
+        headers: { accept: 'application/json' },
+        signal: AbortSignal.timeout(LINK_TIMEOUT)
+    })
+    if (!response.ok) throw new Error(`${name} HTTP ${response.status}`)
+    const data: any = await response.json()
+    const url = [
+        data?.result?.dl_url,
+        data?.result?.download,
+        data?.result?.downloadUrl,
+        data?.dl_url,
+        data?.download,
+        data?.dl,
+        data?.data?.dl
+    ].find(value => typeof value === 'string' && /^https?:\/\//i.test(value))
+    if (!url) throw new Error(`${name} sin enlace`)
+    return { name, url, headers: { 'User-Agent': 'Mozilla/5.0' } }
+}
+
+function linkResolvers(videoId: string, url: string) {
+    const encoded = encodeURIComponent(url)
+    const sylphyKey = process.env.SYLPHY_KEY
+    const resolvers = [
+        { name: 'Stephany', run: () => apiLink('Stephany', `${STEPHANY_API}/dl/ytmp3?url=${encoded}`) },
+        { name: 'Stephany audio', run: () => apiLink('Stephany audio', `${STEPHANY_API}/dl/ytaudio?url=${encoded}`) },
+        {
+            name: 'Y2meta',
+            run: async (): Promise<Link> => ({ name: 'Y2meta', url: (await y2mate(videoId, 'mp3')).url, headers: y2mateHeaders })
+        }
+    ]
+    if (sylphyKey) {
+        resolvers.push({
+            name: 'Sylphy',
+            run: () => apiLink('Sylphy', `${SYLPHY_API}/download/ytdl?mode=audio&url=${encoded}&api_key=${encodeURIComponent(sylphyKey)}`)
+        })
+    }
+    return resolvers
+}
+
+async function downloadLink(link: Link, file: string) {
+    const response = await axios.get(link.url, {
+        headers: link.headers,
         responseType: 'stream',
         timeout: 30000,
         signal: AbortSignal.timeout(TRANSFER_TIMEOUT),
@@ -219,7 +259,7 @@ async function downloadY2metaAudio(videoId: string, file: string) {
         validateStatus: () => true
     })
 
-    return saveAudioResponse(response, file, 'Y2meta')
+    return saveAudioResponse(response, file, link.name)
 }
 
 let localDownloads = 0
@@ -250,33 +290,48 @@ async function downloadLocal(url: string, file: string) {
 async function downloadWithFallback(videoId: string): Promise<CachedAudio> {
     const file = join(tmpdir(), `${randomUUID()}.audio`)
     const url = `https://www.youtube.com/watch?v=${videoId}`
-    type Audio = Awaited<ReturnType<typeof saveAudioStream>>
-    const providers: Array<[string, () => Promise<Audio>]> = []
-    if (process.env.YAE_YTDLP !== 'off' && localDownloads < 2) {
-        providers.push(['yt-dlp', async () => {
-            localDownloads++
-            try { return await downloadLocal(url, file) }
-            finally { localDownloads-- }
-        }])
-    }
-    providers.push(['Stellar', () => downloadFromStellar(url, file)],
-        ['Y2meta', () => downloadY2metaAudio(videoId, file)])
+    const errors: string[] = []
+    const reason = (error: any) => error?.code || error?.message || 'error'
+    let pending = linkResolvers(videoId, url).map(({ name, run }) => ({ name, promise: run() }))
+
+    const save = async (audio: Awaited<ReturnType<typeof saveAudioStream>>) =>
+        playAudioCache.store(videoId, file, audio.mimetype, audio.extension)
 
     try {
-        let audio: Audio | undefined
-        for (const [name, download] of providers) {
-            const start = performance.now()
+        while (pending.length) {
+            let link: Link
             try {
-                audio = await download()
-                console.log(`[PLAY] ${name} OK | ${Math.round(performance.now() - start)} ms`)
-                break
+                link = await Promise.any(pending.map(item => item.promise))
             } catch (error: any) {
-                const reason = error?.code === 'ENOENT' ? 'no instalado' : error?.code || 'sin audio válido'
-                console.warn(`[PLAY] ${name}: ${reason} | ${Math.round(performance.now() - start)} ms`)
+                errors.push(...(error.errors || [error]).map(reason))
+                break
+            }
+            pending = pending.filter(item => item.name !== link.name)
+            try {
+                return await save(await downloadLink(link, file))
+            } catch (error) {
+                errors.push(`${link.name}: ${reason(error)}`)
             }
         }
-        if (!audio) throw new Error('Ningún proveedor entregó audio válido')
-        return await playAudioCache.store(videoId, file, audio.mimetype, audio.extension)
+
+        try {
+            return await save(await downloadFromStellar(url, file))
+        } catch (error) {
+            errors.push(`Stellar: ${reason(error)}`)
+        }
+
+        if (process.env.YAE_YTDLP !== 'off' && localDownloads < 2) {
+            localDownloads++
+            try {
+                return await save(await downloadLocal(url, file))
+            } catch (error) {
+                errors.push(`yt-dlp: ${reason(error)}`)
+            } finally {
+                localDownloads--
+            }
+        }
+
+        throw new Error(`Ningún proveedor entregó audio válido (${errors.join(' | ')})`)
     } catch (error) {
         await fs.unlink(file).catch(() => {})
         throw error
@@ -341,10 +396,7 @@ export default async function (
         let video: any
 
         if (directId) {
-            video = await videoInfo(directId).catch((error: any) => {
-                console.warn('[PLAY] Sin información del enlace:', error.message)
-                return { url: `https://youtu.be/${directId}` }
-            })
+            video = await videoInfo(directId).catch(() => ({ url: `https://youtu.be/${directId}` }))
         } else {
             video = (await findVideos(text))[0]
         }
@@ -391,9 +443,7 @@ export default async function (
         ).catch(async (error: unknown) => {
             console.error('[PLAY] No se pudo enviar la información:', error)
             await msg.reply(infoText)
-        }).catch(() => {
-            console.warn('[PLAY] No se pudo enviar la vista previa, se continúa con el audio')
-        })
+        }).catch(() => {})
 
         audioAsset = await acquireAudio(videoId)
         await infoPromise
