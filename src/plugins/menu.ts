@@ -31,6 +31,7 @@ type MenuCategory = {
 };
 
 const categoryConfig = [
+    { key: 'canvas', title: 'CANVAS', emoji: '🎨', aliases: ['canvas'] },
     {
         key: 'info',
         title: 'INFORMACIÓN',
