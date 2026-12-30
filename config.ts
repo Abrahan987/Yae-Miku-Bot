@@ -8,6 +8,8 @@ global.prefix = ['.', '#'];
 global.banner = 'https://files.catbox.moe/zm2b0f.mp4';
 global.icono = 'https://raw.githubusercontent.com/IrokzDal/data/main/1789776770221.jpeg';
 global.api = '';
+global.api2 = 'https://bigfrog.giize.com';
+global.key2 = process.env.BIG_FROG_API_KEY || '';
 global.key = 'proyectsV2';
 global.rcanal = '120363427270057983@newsletter';
 
