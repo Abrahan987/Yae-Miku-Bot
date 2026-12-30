@@ -1,3 +1,4 @@
+
 import { createMentions } from '../lib/simple.ts';
 import { getSetting } from '../lib/database.ts';
 import axios from 'axios';
@@ -8,7 +9,7 @@ const BACKUP_URL = 'https://api.stellarwa.xyz/sfw/interaction';
 const NSFW_URL = 'https://api.stephany.shop/anime/nsfw-interaction';
 const NSFW_BACKUP_URL = 'https://api.stellarwa.xyz/nsfw/interaction';
 
-const DEBUG = false; 
+const DEBUG = false;
 
 async function download(url: string, params?: Record<string, string>): Promise<Buffer> {
   const response = await axios.get(url, {
@@ -76,7 +77,6 @@ const NSFW_ACTIONS = new Set([
   'bondage', 'grope', 'spank', 'undress', 'grabboobs', 'impregnate'
 ]);
 
-// Comandos que no existen en la API, reasignados al tipo real más cercano.
 const TYPE_MAP: Record<string, string> = {
   cheer: 'celebrate',
   congrats: 'celebrate',
@@ -407,7 +407,6 @@ const descriptions: Record<string, string> = {
   thinkhard: 'Piensa intensamente.',
   trip: 'Tropieza.',
   yawn: 'Bosteza.',
-
   bully: 'Molesta a alguien en broma.',
   study: 'Estudia con alguien.',
   sneeze: 'Estornuda.',
@@ -432,7 +431,6 @@ const descriptions: Record<string, string> = {
   pillowfight: 'Guerra de almohadas con alguien.',
   tiptoe: 'Camina de puntillas con alguien.',
   picnic: 'Haz un picnic con alguien.',
-
   cheer: 'Anima a alguien.',
   celebrate: 'Celebra con alguien.',
   congrats: 'Felicita a alguien.',
@@ -558,7 +556,7 @@ const commandAliases: Record<string, string> = {
   flores: 'flowers',
   rosa: 'rose',
   chocolate: 'chocolate',
-  te: 'tea',
+  té: 'tea',
   brindar: 'cheers',
   apoyar: 'support',
   ayudar: 'help',
@@ -696,12 +694,32 @@ async function fetchAction(action: string): Promise<Buffer> {
 
   if (NSFW_ACTIONS.has(action)) {
     if (STEPHANY_NSFW_OK.has(apiType)) {
-      sources.push({ name: 'stephany', run: () => download(NSFW_URL, { type: apiType }) });
+      sources.push({
+        name: 'stephany',
+        run: () => download(NSFW_URL, { type: apiType })
+      });
     }
-    sources.push({ name: 'stellar', run: () => download(NSFW_BACKUP_URL, { inter: apiType, key: API_KEY }) });
+
+    sources.push({
+      name: 'stellar',
+      run: () => download(NSFW_BACKUP_URL, {
+        inter: apiType,
+        key: API_KEY
+      })
+    });
   } else {
-    sources.push({ name: 'stephany', run: () => download(MAIN_URL, { type: apiType }) });
-    sources.push({ name: 'stellar', run: () => download(BACKUP_URL, { inter: apiType, key: API_KEY }) });
+    sources.push({
+      name: 'stephany',
+      run: () => download(MAIN_URL, { type: apiType })
+    });
+
+    sources.push({
+      name: 'stellar',
+      run: () => download(BACKUP_URL, {
+        inter: apiType,
+        key: API_KEY
+      })
+    });
   }
 
   const failed: string[] = [];
@@ -714,12 +732,17 @@ async function fetchAction(action: string): Promise<Buffer> {
     } catch (error: any) {
       lastError = error;
       failed.push(`${source.name}:${statusOf(error)}`);
-      if (DEBUG) console.warn(`[INTER] ${action} ✗ ${source.name} ${statusOf(error)}`);
+
+      if (DEBUG) {
+        console.warn(`[INTER] ${action} ✗ ${source.name} ${statusOf(error)}`);
+      }
     }
   }
 
   const message = apiMessage(lastError);
-  throw new Error(`${failed.join(' ')}${message ? ` · ${message}` : ''}`);
+  throw new Error(
+    `${failed.join(' ')}${message ? ` · ${message}` : ''}`
+  );
 }
 
 export default async function (sock: any, msg: any, extra: any) {
@@ -737,8 +760,16 @@ export default async function (sock: any, msg: any, extra: any) {
 
   if (NSFW_ACTIONS.has(currentCommand)) {
     const blocked = await nsfwBlockReason(chatId);
+
     if (blocked) {
-      return sock.sendMessage(chatId, { text: blocked, mentions: [sender] }, { quoted: msg });
+      return sock.sendMessage(
+        chatId,
+        {
+          text: blocked,
+          mentions: [sender]
+        },
+        { quoted: msg }
+      );
     }
   }
 
@@ -750,8 +781,14 @@ export default async function (sock: any, msg: any, extra: any) {
       targetJid = msg.quoted.sender;
     }
 
-    const targetName = targetJid ? tags.tag(targetJid) : senderName;
-    const descripcion = captions[currentCommand](senderName, targetName);
+    const targetName = targetJid
+      ? tags.tag(targetJid)
+      : senderName;
+
+    const descripcion = captions[currentCommand](
+      senderName,
+      targetName
+    );
 
     const buffer = await fetchAction(currentCommand);
 
@@ -777,6 +814,9 @@ export default async function (sock: any, msg: any, extra: any) {
     );
   } catch (error: any) {
     console.error(`[INTER] ${currentCommand}: ${error.message}`);
-    return msg.reply('⚠️ Error al traer la acción. Intenta de nuevo en unos momentos.');
+
+    return msg.reply(
+      '⚠️ Error al traer la acción. Intenta de nuevo en unos momentos.'
+    );
   }
 }
