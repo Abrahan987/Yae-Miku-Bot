@@ -100,10 +100,11 @@ function isPrimaryBot(sock: any, primary: string): boolean {
     return botIds.some(id => primaryIds.includes(id));
 }
 
-function getAdminSet(participants: any[]): Set<string> {
+function getAdminSet(participants: any[], adminIds?: string[]): Set<string> {
     const set = new Set<string>();
     for (const p of participants || []) {
         if (p.admin !== 'admin' && p.admin !== 'superadmin') continue;
+        adminIds?.push(p.id);
         for (const id of [p.id, p.lid, p.phoneNumber]) {
             if (!id) continue;
             const n = normalizeNumber(id);
@@ -635,8 +636,7 @@ export function handler(sock: WASocket) {
                     try {
                         groupMetadata = await getGroupMetadata(sock, msg.from);
                         participants = groupMetadata?.participants || [];
-                        const adminSet = getAdminSet(participants);
-                        groupAdmins = participants.filter(p => p.admin === 'admin' || p.admin === 'superadmin').map(p => p.id);
+                        const adminSet = getAdminSet(participants, groupAdmins);
 
                         const rawParticipant = rawMsg?.key?.participant || rawMsg?.participant || msg.sender || '';
                         let sender = rawParticipant;
