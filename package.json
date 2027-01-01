@@ -20,7 +20,7 @@
     "@hapi/boom": "^10.0.1",
     "axios": "^1.7.9",
     "axios-cookiejar-support": "^6.0.5",
-    "baileys": "https://codeload.github.com/Abrahan987/Yae-Baileys/tar.gz/6adacf13e0fa20dfa528dc32850d8930bb251be7",
+    "baileys": "github:Abrahan987/Yae-Baileys",
     "chalk": "^5.4.1",
     "cheerio": "^1.0.0",
     "chess.js": "^1.4.0",
