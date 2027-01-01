@@ -282,7 +282,7 @@ Cada bot guarda su propio estado después de reiniciar. Para desactivarlo, usa e
 El owner principal puede usar los comandos de identidad global, ejecución y reinicio desde los sub-bots. Otros propietarios de sub-bots no reciben permisos de owner principal y conservan sus comandos de personalización.
 
 `ex`, `e` y `r` tienen acceso completo al servidor; sus resultados son visibles en el chat donde se usen.
-`restart` reinicia solo la conexión principal para mantener activos los sub-bots. Si el proceso completo se cierra o el servidor se apaga, las conexiones de todos los bots se interrumpen; al volver a iniciar, las sesiones guardadas se restauran cuando conecta el principal.
+`restart` reinicia solo la conexión principal para mantener activos los sub-bots. Las sesiones guardadas de los sub-bots se restauran al iniciar el proceso, aunque el principal no logre conectar. Si el proceso completo se cierra o el servidor se apaga, las conexiones de todos los bots se interrumpen; al volver a iniciar, cada sub-bot puede reconectar de forma independiente.
 No ejecutes `npm start` desde `r` mientras el bot está activo: iniciaría una segunda instancia.
 
 </details>

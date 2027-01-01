@@ -35,6 +35,7 @@ let mainReconnectTimer: NodeJS.Timeout | undefined;
 let activeMainSocket: any;
 let pendingPairingPhone = '';
 let pendingLoginMethod: 'qr' | 'code' | undefined;
+let subBotsRestored = false;
 const pairingCodeRequests = new WeakSet<object>();
 
 const methodCodeQR = process.argv.includes('--qr');
@@ -164,6 +165,16 @@ async function startBot() {
         await loadDB();
         await loadPlugins();
         watchPlugins();
+
+        if (!subBotsRestored) {
+            subBotsRestored = true;
+            restoreSubBots(undefined).catch((err) => {
+                console.error(
+                    `${rojo}[ ERROR ] No se pudieron restaurar los sub-bots:${reset}`,
+                    err
+                );
+            });
+        }
 
         if (!fs.existsSync(sDir)) {
             fs.mkdirSync(sDir, { recursive: true });
@@ -388,13 +399,6 @@ ${rosa}─────── ❀ ───────${reset}
                     console.log(
                         `\n${lila}✿ Conectado con éxito al (${userName}) ✰${reset}\n`
                     );
-
-                    restoreSubBots(sock).catch((err) => {
-                        console.error(
-                            `${rojo}[ ERROR ] No se pudieron restaurar los sub-bots:${reset}`,
-                            err
-                        );
-                    });
 
                     return;
                 }

@@ -579,7 +579,7 @@ export async function startSubBot(
 }
 
 export async function restoreSubBots(
-    mainSocket: any
+    mainSocket: any = undefined
 ): Promise<void> {
     if (!fs.existsSync(subsDir)) return;
 
