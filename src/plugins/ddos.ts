@@ -1,4 +1,4 @@
-}import { reconocer, atacar, normalizar, escanear, huella, type Vector, type Stat } from '../lib/ddos-core.ts';
+import { reconocer, atacar, normalizar, escanear, huella, type Vector, type Stat } from '../lib/ddos-core.ts';
 import { getActiveBots } from '../lib/subbot.ts';
 
 export const command = ['ddos', 'flood', 'scan', 'enjambre'];
