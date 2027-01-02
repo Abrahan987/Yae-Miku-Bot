@@ -363,35 +363,43 @@ function processQuotedMessage(
     chatJid: string,
     contextInfo: any
 ): any {
-    if (!contextInfo?.quotedMessage) {
+    if (!contextInfo?.quotedMessage && !contextInfo?.stanzaId) {
         return null;
     }
 
     try {
         let viewOnce = isViewOnceMessage(contextInfo.quotedMessage);
         const quotedRaw = unwrapMessage(
-            contextInfo.quotedMessage
+            contextInfo.quotedMessage || {}
         );
 
-        const quotedType = getCachedContentType(
+        let quotedType = getCachedContentType(
             quotedRaw
         );
 
         let quotedMsg = quotedType
             ? quotedRaw[quotedType]
             : null;
+        const archivedMessage = contextInfo.stanzaId
+            ? sock.getViewOnceMessage?.(chatJid, String(contextInfo.stanzaId))
+            : undefined;
+        if (archivedMessage) {
+            viewOnce ||= isViewOnceMessage(archivedMessage.message);
+        }
         if (!hasMediaDownloadReference(quotedMsg) && contextInfo.stanzaId) {
             const cachedMessage = getCachedMediaMessage(
                 sock,
                 chatJid,
                 String(contextInfo.stanzaId)
             );
-            if (cachedMessage) {
-                viewOnce ||= isViewOnceMessage(cachedMessage);
-                const cachedRaw = unwrapMessage(cachedMessage);
+            const messageContent = cachedMessage || archivedMessage?.message;
+            if (messageContent) {
+                viewOnce ||= isViewOnceMessage(messageContent);
+                const cachedRaw = unwrapMessage(messageContent);
                 const cachedType = getCachedContentType(cachedRaw);
                 const cachedMedia = cachedType ? cachedRaw[cachedType] : null;
-                if (cachedType === quotedType && hasMediaDownloadReference(cachedMedia)) {
+                if ((!quotedType || cachedType === quotedType) && hasMediaDownloadReference(cachedMedia)) {
+                    quotedType = cachedType;
                     quotedMsg = cachedMedia;
                 }
             }
@@ -430,16 +438,17 @@ function processQuotedMessage(
             msg: quotedMsg,
             viewOnce,
             key: {
-                remoteJid: chatJid,
-                fromMe: [
+                ...(archivedMessage?.key || {}),
+                remoteJid: archivedMessage?.key?.remoteJid || chatJid,
+                fromMe: archivedMessage?.key?.fromMe ?? [
                     quotedParticipant,
                     resolvedParticipant
                 ].some(
                     (j) => botSet.has(j)
                 ),
-                id: contextInfo.stanzaId,
-                participant: resolvedParticipant,
-                participantRaw: quotedParticipant
+                id: archivedMessage?.key?.id || contextInfo.stanzaId,
+                participant: archivedMessage?.key?.participant || resolvedParticipant,
+                participantRaw: quotedParticipant || archivedMessage?.key?.participant
             },
             sender: resolvedParticipant,
             senderRaw: quotedParticipant,
