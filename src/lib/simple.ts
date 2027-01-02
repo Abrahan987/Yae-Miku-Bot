@@ -5,6 +5,7 @@ import {
     proto,
     getContentType,
     jidDecode,
+    isViewOnceMessage,
     downloadContentFromMessage
 } from 'baileys';
 import { LRUCache } from 'lru-cache';
@@ -367,6 +368,7 @@ function processQuotedMessage(
     }
 
     try {
+        let viewOnce = isViewOnceMessage(contextInfo.quotedMessage);
         const quotedRaw = unwrapMessage(
             contextInfo.quotedMessage
         );
@@ -385,6 +387,7 @@ function processQuotedMessage(
                 String(contextInfo.stanzaId)
             );
             if (cachedMessage) {
+                viewOnce ||= isViewOnceMessage(cachedMessage);
                 const cachedRaw = unwrapMessage(cachedMessage);
                 const cachedType = getCachedContentType(cachedRaw);
                 const cachedMedia = cachedType ? cachedRaw[cachedType] : null;
@@ -425,6 +428,7 @@ function processQuotedMessage(
         return {
             type: quotedType,
             msg: quotedMsg,
+            viewOnce,
             key: {
                 remoteJid: chatJid,
                 fromMe: [
