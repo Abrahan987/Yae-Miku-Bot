@@ -1,13 +1,11 @@
-import { proto } from 'baileys';
-import { randomBytes } from 'node:crypto';
-import { decodeJid, resolveTarget } from '#simple';
+import { createMentions, decodeJid, resolveTarget } from '#simple';
 import { deco } from '../lib/perms.ts';
 
 const LEADING_MENTION_RE = /^\s*@(\d{5,16})\s*/;
 
 export const command = ['fk', 'fakerespuesta'];
 export const category = 'fun';
-export const description = 'Crea una cita ficticia.';
+export const description = 'Publica una simulación transparente de un mensaje ficticio.';
 export const needsGroupMetadata = false;
 
 export default async function (sock: any, msg: any, extra: any) {
@@ -49,16 +47,16 @@ export default async function (sock: any, msg: any, extra: any) {
         ));
     }
 
-    const fakeQuoted = proto.WebMessageInfo.fromObject({
-        key: {
-            remoteJid: chatId,
-            fromMe: false,
-            id: `FK${randomBytes(10).toString('hex').toUpperCase()}`,
-            participant: targetJid
-        },
-        message: { extendedTextMessage: { text } },
-        participant: targetJid
+    const mentions = createMentions(chatId, sock, msg, extra?.participants);
+    const targetTag = mentions.tag(targetJid);
+    const targetMention = mentions.ids([targetJid]);
+
+    await sock.sendMessage(chatId, {
+        text: deco('𝙼𝙴𝙽𝚂𝙰𝙹𝙴 𝙵𝙸𝙲𝚃𝙸𝙲𝙸𝙾', `🪷 ${targetTag}\n\n${text}`),
+        ...(targetMention.length ? { mentions: targetMention } : {})
     });
 
-    return sock.sendMessage(chatId, { text }, { quoted: fakeQuoted });
+    return sock.sendMessage(chatId, {
+        text: deco('𝚁𝙴𝚂𝙿𝚄𝙴𝚂𝚃𝙰 𝙳𝙴 𝚈𝙰𝙴', text)
+    });
 }
