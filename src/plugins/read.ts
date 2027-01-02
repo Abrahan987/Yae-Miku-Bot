@@ -1,49 +1,113 @@
-import { decodeJid } from '#simple';
-import { deco } from '../lib/perms.ts';
+import { downloadMediaMessage } from '@whiskeysockets/baileys';
+import pino from 'pino';
 
-export const command = ['readviewonce', 'read', 'readvo'];
-export const category = 'utils';
-export const description = 'Vuelve a compartir una foto, video o audio propio en este chat.';
+export default {
+    command: ['ver', 'read', 'view', 'readviewonce'],
+    description: 'Abre y reenvía mensajes de una sola vez (view once) como imagen, video o audio.',
+    category: 'tools',
+    group: true,
+    run: async ({ chat, m, sock, args }: any) => {
+        const msgId = m?.id || m?.key?.id;
 
-function sameAuthor(sock: any, msg: any): boolean {
-    const quoted = msg.quoted;
-    const sender = msg.key?.fromMe
-        ? [sock.user?.id, sock.user?.lid]
-        : [msg.sender, msg.key?.participant, msg.key?.participantAlt, msg.key?.participantPn];
-    const ids = new Set(sender.map(decodeJid).filter(id => id && !id.endsWith('@g.us')));
-    return [quoted.sender, quoted.senderRaw, quoted.key?.participantRaw]
-        .some(id => ids.has(decodeJid(id)));
-}
+        try {
+            const quoted = m?.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+            if (!quoted) {
+                global.broadcast?.('cmd_progress', { id: msgId, step: 'error', error: 'no_quoted' });
+                return sock.sendMessage(chat, {
+                    text: '   ׄ  ✿  Debes responder a un mensaje de una sola vez.'
+                }, { quoted: m });
+            }
 
-export default async function (sock: any, msg: any) {
-    const reply = (text: string) => msg.reply(deco('𝚁𝙴𝙰𝙳', '🪷 ' + text));
-    const quoted = msg.quoted;
-    if (!quoted) return reply('Responde a una foto, video o audio de una sola vista que tú hayas enviado.');
+            const rawContent = quoted.viewOnceMessageV2?.message ||
+                               quoted.viewOnceMessage?.message ||
+                               quoted.viewOnceMessageV2Extension?.message ||
+                               quoted;
 
-    const { type, msg: media } = quoted;
-    if (!['imageMessage', 'videoMessage', 'audioMessage'].includes(type)) {
-        return reply('Solo puedo leer fotos, videos y audios.');
+            const isVo = Boolean(
+                quoted.viewOnceMessageV2 ||
+                quoted.viewOnceMessage ||
+                quoted.viewOnceMessageV2Extension ||
+                Object.values(rawContent || {}).some((v: any) => v?.viewOnce)
+            );
+
+            if (!isVo) {
+                global.broadcast?.('cmd_progress', { id: msgId, step: 'error', error: 'not_view_once' });
+                return sock.sendMessage(chat, {
+                    text: '   ׄ  ✿  El mensaje citado no es de una sola vez.'
+                }, { quoted: m });
+            }
+
+            const type = Object.keys(rawContent).find(k => k.endsWith('Message'));
+            if (!type) {
+                global.broadcast?.('cmd_progress', { id: msgId, step: 'error', error: 'no_media' });
+                return sock.sendMessage(chat, {
+                    text: '   ׄ  ✿  No se encontró contenido multimedia válido.'
+                }, { quoted: m });
+            }
+
+            const media = rawContent[type];
+
+            global.broadcast?.('cmd_progress', { id: msgId, step: 'downloading' });
+
+            const buffer = await downloadMediaMessage(
+                {
+                    key: {
+                        remoteJid: chat,
+                        id: m?.message?.extendedTextMessage?.contextInfo?.stanzaId,
+                        participant: m?.message?.extendedTextMessage?.contextInfo?.participant
+                    },
+                    message: rawContent
+                } as any,
+                'buffer',
+                {},
+                { logger: pino({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage }
+            );
+
+            if (!buffer) {
+                global.broadcast?.('cmd_progress', { id: msgId, step: 'error', error: 'download_failed' });
+                return sock.sendMessage(chat, {
+                    text: '   ׄ  ✿  Parece que hay un error.\n> Repórtalo al grupo oficial.'
+                }, { quoted: m });
+            }
+
+            global.broadcast?.('cmd_progress', { id: msgId, step: 'uploading' });
+
+            let result;
+
+            if (type === 'videoMessage') {
+                result = await sock.sendMessage(chat, {
+                    video: buffer,
+                    caption: media.caption || '',
+                    mimetype: 'video/mp4'
+                }, { quoted: m });
+            } else if (type === 'imageMessage') {
+                result = await sock.sendMessage(chat, {
+                    image: buffer,
+                    caption: media.caption || ''
+                }, { quoted: m });
+            } else if (type === 'audioMessage') {
+                result = await sock.sendMessage(chat, {
+                    audio: buffer,
+                    mimetype: 'audio/ogg; codecs=opus',
+                    ptt: media.ptt || false
+                }, { quoted: m });
+            } else {
+                global.broadcast?.('cmd_progress', { id: msgId, step: 'error', error: 'unsupported_type' });
+                return sock.sendMessage(chat, {
+                    text: '   ׄ  ✿  Tipo de multimedia no soportado.'
+                }, { quoted: m });
+            }
+
+            global.broadcast?.('cmd_progress', { id: msgId, step: 'completed' });
+
+            return result;
+
+        } catch (error: any) {
+            console.error(error);
+            global.broadcast?.('cmd_progress', { id: msgId, step: 'error', error: error.message || String(error) });
+            return sock.sendMessage(chat, {
+                text: '   ׄ  ✿  Ocurrió un error al intentar descargar el mensaje.'
+            }, { quoted: m });
+        }
     }
-    if (!sameAuthor(sock, msg)) {
-        return reply('Solo quien envió el archivo puede volver a compartirlo con este comando.');
-    }
-    if (!media || typeof quoted.download !== 'function') {
-        return reply('La cita no contiene un archivo disponible.');
-    }
-
-    try {
-        const buffer = await quoted.download();
-        if (!buffer?.length) return reply('No pude descargar el archivo. Puedes volver a enviarlo desde tu dispositivo.');
-
-        const caption = media.caption || '';
-        const content = type === 'audioMessage'
-            ? { audio: buffer, mimetype: media.mimetype || 'audio/ogg; codecs=opus', ptt: Boolean(media.ptt) }
-            : type === 'videoMessage'
-                ? { video: buffer, caption, mimetype: media.mimetype || 'video/mp4' }
-                : { image: buffer, caption };
-        return await sock.sendMessage(msg.from, content, { quoted: msg });
-    } catch (error: any) {
-        console.error('[READ]', error?.output?.statusCode || error?.code || error?.name || 'Error');
-        return reply('No pude leer o enviar el archivo. Inténtalo de nuevo.');
-    }
-}
+};
